@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{{ audit.business_name }} — Visibility Report</title>
+  <style>
+    @page { size: A4; margin: 2cm 2cm 2cm 2cm; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #1F2A24;
+      line-height: 1.5;
+    }
+    .label { color: #0F6E4F; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; }
+    h1 { font-family: "Space Grotesk", sans-serif; font-size: 28px; line-height: 1.2; margin: 6px 0 16px; }
+    h2 { font-family: "Space Grotesk", sans-serif; font-size: 18px; margin: 24px 0 8px; }
+    .short-version {
+      background: #EDF4F0;
+      border-left: 4px solid #0F6E4F;
+      padding: 14px 18px;
+      margin: 16px 0 24px;
+      border-radius: 6px;
+    }
+    .checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .check { border: 1px solid #E5E0D3; border-radius: 8px; padding: 12px; }
+    .check .ttl { color: #4B5A52; font-size: 12px; }
+    .check .val { font-weight: 700; font-size: 16px; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #E5E0D3; font-size: 13px; }
+    th { color: #4B5A52; font-weight: 600; }
+    .fix-plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 12px; }
+    .fix-step { padding: 10px; }
+    .fix-step .num { color: #0F6E4F; font-size: 32px; font-weight: 700; font-family: "Space Grotesk", sans-serif; }
+    .payback {
+      background: #F5F0E0;
+      padding: 14px 18px;
+      border-radius: 6px;
+      margin: 18px 0;
+    }
+    .payback .label { color: #8A5F17; }
+    footer { margin-top: 24px; font-size: 11px; color: #6E6A5E; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="label">Visibility Report</div>
+  <h1>{{ audit.headline }}</h1>
+  <div style="text-align: right; font-size: 11px; color: #6E6A5E; margin-top: -14px;">
+    Prepared by {{ operator_name }}<br>
+    {{ audit.created_at.strftime("%b %d, %Y") }}
+  </div>
+
+  <div class="short-version">
+    <div class="label">The short version</div>
+    <div>{{ audit.short_version }}</div>
+  </div>
+
+  <h2>What we checked</h2>
+  <div class="checks">
+    {% for item in audit.what_we_checked %}
+    <div class="check">
+      <div class="ttl">{{ item.label }}</div>
+      <div class="val">
+        {% if item.state == "observed_yes" %}Observed{% elif item.state == "observed_no" %}Not found{% elif item.state == "not_detected" %}Not detected{% else %}{{ item.state }}{% endif %}
+      </div>
+      <div style="color:#4B5A52; margin-top:4px;">{{ item.detail }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if audit.peers %}
+  <h2>You against three nearby companies</h2>
+  <table>
+    <thead><tr><th>Company</th><th>Reviews</th><th>Website</th><th>Map rank</th></tr></thead>
+    <tbody>
+      {% for p in audit.peers %}
+      <tr><td>{{ p.name }}</td><td>{{ p.reviews }}</td><td>{{ p.website }}</td><td>{{ p.map_rank }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h2>A simple fix plan</h2>
+  <div class="fix-plan">
+    {% for step in audit.fix_plan %}
+    <div class="fix-step">
+      <div class="num">{{ loop.index }}</div>
+      <div style="font-weight: 600; margin-top: 4px;">{{ step.title }}</div>
+      <div style="color:#4B5A52; margin-top:4px;">{{ step.detail }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="payback">
+    <div class="label">What it could be worth (estimate)</div>
+    <div>
+      If these changes bring one extra customer a month at your typical job value, the monthly fee of
+      {{ monthly_fee }} is repaid between {{ audit.payback_range[0] }}× and {{ audit.payback_range[1] }}× over.
+      This is an estimate, not a promise.
+    </div>
+  </div>
+
+  <h2>Evidence</h2>
+  <table>
+    <thead><tr><th>Signal</th><th>State</th><th>Source</th><th>Age</th></tr></thead>
+    <tbody>
+      {% for f in audit.findings %}
+      <tr>
+        <td>{{ f.label }}</td>
+        <td>{{ f.state.replace("_", " ") }}</td>
+        <td>{% if f.source_url %}<a href="{{ f.source_url }}">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</td>
+        <td>{{ ((audit.created_at - f.observed_at).days) }}d ago</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <footer>
+    <div>Next step: reply or call {{ operator_phone }} and we can start this work.</div>
+    <div>Sources and dates available on request</div>
+  </footer>
+</body>
+</html>

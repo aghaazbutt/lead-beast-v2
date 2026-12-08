@@ -1,0 +1,35 @@
+# Caddy reverse proxy — auto-TLS via Let's Encrypt. Replace `example.com` with
+# your real domain, or use `<IP>.sslip.io` for a free staging hostname.
+
+{
+    email ops@example.com
+}
+
+# Main app
+leadbeast.example.com, :80 {
+    encode gzip zstd
+    reverse_proxy app:8000
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "same-origin"
+    }
+}
+
+# EspoCRM
+crm.leadbeast.example.com {
+    encode gzip zstd
+    reverse_proxy espocrm:80
+}
+
+# Metabase
+metabase.leadbeast.example.com {
+    encode gzip zstd
+    reverse_proxy metabase:3000
+}
+
+# ntfy (optional — only expose if you want external push subscriptions)
+# ntfy.leadbeast.example.com {
+#     reverse_proxy ntfy:80
+# }

@@ -1,0 +1,80 @@
+# Problem Library attached to the Visibility Gap pack.
+# Dev Spec §19.2 — every symptom.signal must be produced by an enabled detector.
+
+problems:
+  - id: no_site_or_unclaimed_listing
+    name: No site or unclaimed listing
+    areas: [visibility]
+    kind: structural
+    use_in_message: true
+    min_evidence: 1
+    symptoms:
+      - signal: has_website
+        weight: 3.0
+        polarity: contradicts
+      - signal: listing_claimed
+        weight: 2.0
+        polarity: contradicts
+
+  - id: enquiries_unanswered
+    name: Enquiries go unanswered
+    areas: [communication]
+    kind: acute
+    half_life_days: 21
+    use_in_message: true
+    min_evidence: 1
+    symptoms:
+      - signal: review_mentions_unanswered
+        weight: 3.0
+        polarity: supports
+
+  - id: no_online_booking
+    name: No online booking
+    areas: [scheduling]
+    kind: structural
+    use_in_message: true
+    min_evidence: 1
+    symptoms:
+      - signal: booking_widget
+        weight: 3.0
+        polarity: contradicts
+
+  - id: outdated_site_software
+    name: Site runs on outdated software
+    areas: [technology]
+    kind: structural
+    use_in_message: false
+    min_evidence: 1
+    symptoms:
+      - signal: cms
+        weight: 2.0
+        polarity: supports
+
+  - id: asking_for_help
+    name: Business is asking for help
+    areas: [help-seeking]
+    kind: acute
+    half_life_days: 14
+    use_in_message: true
+    min_evidence: 1
+    symptoms:
+      - signal: urgent_help_post
+        weight: 3.0
+        polarity: supports
+      - signal: repeated_post
+        weight: 2.0
+        polarity: supports
+
+pressure:
+  use_in_message: false
+  financial_strain: "off"
+  triggers:
+    - id: urgent_help_post
+      weight: 30
+      half_life_days: 14
+    - id: hiring_repost
+      weight: 15
+      half_life_days: 30
+    - id: permit_overdue
+      weight: 15
+      half_life_days: 45

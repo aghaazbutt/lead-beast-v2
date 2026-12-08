@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}LeadBeast — Home{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Welcome to LeadBeast</h1>
+  <p class="subtitle">Personal lead discovery and intelligence engine. Build an offer, pick a market, approve the leads.</p>
+</div>
+
+<div class="card">
+  <h2>Getting started</h2>
+  <ol>
+    <li>Open <a href="/campaigns/new">Campaign Studio</a> and describe your offer.</li>
+    <li>Pick a trade and a town — the default worked example is HVAC in Albany, NY.</li>
+    <li>Run a dry-run from Sources, cost, accuracy to see the projected volume + cost.</li>
+    <li>Watch <a href="/opportunities">Opportunities</a> fill with ranked leads; open any one in Business 360.</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>Operator</h2>
+  <p>Signed in as <strong>{{ operator or "unset" }}</strong>. Set <code>LB_OPERATOR_NAME</code>, <code>LB_OPERATOR_PHONE</code>, and <code>LB_OPERATOR_ADDRESS</code> in your <code>.env</code>.</p>
+</div>
+{% endblock %}

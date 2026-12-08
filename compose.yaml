@@ -1,0 +1,123 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_USER: lb
+      POSTGRES_PASSWORD: lb
+      POSTGRES_DB: lb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lb -d lb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    command: uv run uvicorn leadbeast.api.main:app --host 0.0.0.0 --port 8000
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./packs:/app/packs:ro
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    command: uv run leadbeast worker
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./packs:/app/packs:ro
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    command: uv run leadbeast scheduler
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 10g
+
+  espocrm:
+    image: espocrm/espocrm:latest
+    environment:
+      ESPOCRM_DATABASE_PLATFORM: Postgresql
+      ESPOCRM_DATABASE_HOST: postgres
+      ESPOCRM_DATABASE_USER: lb
+      ESPOCRM_DATABASE_PASSWORD: lb
+      ESPOCRM_DATABASE_NAME: lb_espo
+      ESPOCRM_ADMIN_USERNAME: admin
+      ESPOCRM_ADMIN_PASSWORD: ${LB_ESPOCRM_ADMIN_PASSWORD:-ChangeMe!}
+      ESPOCRM_SITE_URL: https://crm.${LB_DOMAIN:-localhost}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  metabase:
+    image: metabase/metabase:latest
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_DBNAME: lb_metabase
+      MB_DB_PORT: "5432"
+      MB_DB_USER: lb
+      MB_DB_PASS: lb
+      MB_DB_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - app
+      - espocrm
+      - metabase
+    restart: unless-stopped
+
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    command: serve
+    volumes:
+      - ntfy_data:/var/cache/ntfy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  ollama_data:
+  caddy_data:
+  caddy_config:
+  ntfy_data:

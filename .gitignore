@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Secrets + data
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Local state
+data/
+pgdata/
+ollama_data/
+ntfy_data/
+backups/
+cassettes/*.cassette
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Playwright
+playwright-report/
+test-results/

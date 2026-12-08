@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}LeadBeast{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/leadbeast.css') }}">
+  <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-icon">🐲</span>
+      <span class="brand-name">LeadBeast</span>
+    </div>
+
+    <nav>
+      <div class="section-label">Set up</div>
+      <a href="/campaigns/new" class="nav-link">Campaign Studio</a>
+
+      <div class="section-label">Find and judge</div>
+      <a href="/opportunities" class="nav-link">Opportunities</a>
+      <a href="/business/latest" class="nav-link">Business 360</a>
+      <a href="/map" class="nav-link">Map targeting</a>
+
+      <div class="section-label">Reach and win</div>
+      <a href="/opportunities?view=reports" class="nav-link">Visibility reports</a>
+
+      <div class="section-label">Learn</div>
+      <a href="/market" class="nav-link">Market and learning</a>
+
+      <div class="section-label">Panic</div>
+      <a href="/alerts" class="nav-link">
+        Panic Alerts
+        <span class="badge badge-count" id="alert-badge" hx-get="/alerts/count" hx-trigger="load, every 30s" hx-swap="innerHTML">0</span>
+      </a>
+
+      <div class="section-label">Protect and run</div>
+      <a href="/sources" class="nav-link">Sources, cost, accuracy</a>
+      <a href="/research" class="nav-link">Research tasks</a>
+    </nav>
+  </aside>
+
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
