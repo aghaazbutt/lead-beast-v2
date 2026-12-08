@@ -278,14 +278,27 @@ def pipeline_seed_synthetic(count: int = 5) -> None:
 
 @pipeline_app.command("run")
 def pipeline_run(
-    lat: float = typer.Option(42.6526, help="Center latitude (default: Albany, NY)"),
-    lng: float = typer.Option(-73.7562, help="Center longitude"),
+    lat: float | None = typer.Option(None, help="Center latitude (ignored if --area is used)"),
+    lng: float | None = typer.Option(None, help="Center longitude (ignored if --area is used)"),
+    area: str | None = typer.Option(
+        None, "--area",
+        help='Human area string, e.g. "Albany, NY" — auto-geocoded via Nominatim',
+    ),
+    trade: str = typer.Option(
+        "local_services",
+        "--trade",
+        help="Trade category: hvac, dentist, restaurant, cafe, plumbing, roofing, auto_repair, …",
+    ),
     radius_km: float = typer.Option(5.0),
     pack: str = typer.Option("visibility_gap"),
     limit: int = typer.Option(30),
-    category: list[str] = typer.Option(None, help="Overpass filter, e.g. amenity=restaurant"),
+    category: list[str] = typer.Option(None, "--category", help="Override: raw Overpass filter, e.g. amenity=restaurant"),
 ) -> None:
     """Run the full collect → resolve → detect → score pipeline against the DB.
+
+    Two input shapes:
+      - `--area "Albany, NY" --trade hvac`      (human-friendly, geocoded automatically)
+      - `--lat 42.65 --lng -73.75 --radius-km 5`  (explicit coordinates)
 
     Writes source_record, business, identity_link, evidence_event, score_snapshot,
     gate_result, audit rows. Idempotent — reruns skip already-seen SourceRecords.
@@ -297,10 +310,43 @@ def pipeline_run(
     from leadbeast.core.db import session_scope
     from leadbeast.core.ids import new_id
     from leadbeast.core.models import Campaign, Offer, Pack as PackRow
+    from leadbeast.geo.geocoder import geocode
     from leadbeast.jobs.pipeline import full_pipeline
     from leadbeast.packs.loader import load_pack
+    from leadbeast.sources.trades import filters_for_trade, known_trades
 
     async def _run() -> None:
+        nonlocal lat, lng
+        # Resolve --area → lat/lng
+        if area:
+            console.print(f"[blue]geocoding {area!r}…[/blue]")
+            g = await geocode(area)
+            if g is None:
+                console.print(f"[red]could not geocode {area!r}[/red]")
+                raise typer.Exit(1)
+            lat, lng = g.lat, g.lng
+            console.print(f"[green]{area} → ({lat:.4f}, {lng:.4f}) · {g.label}[/green]")
+        if lat is None or lng is None:
+            lat, lng = 42.6526, -73.7562  # default: Albany, NY
+            console.print(f"[yellow]no --area or --lat/--lng; defaulting to Albany, NY[/yellow]")
+
+        # Resolve --trade → Overpass filters (unless --category overrides)
+        if category:
+            filters = list(category)
+            console.print(f"[blue]using raw Overpass filters: {filters}[/blue]")
+        else:
+            if trade.lower() in ("", "all", "any"):
+                filters = filters_for_trade("local_services")
+            else:
+                filters = filters_for_trade(trade)
+                if trade.lower() not in known_trades() and trade.lower() != "local_services":
+                    console.print(
+                        f"[yellow]unknown trade {trade!r}; falling back to guess filters: {filters}. "
+                        f"Known: {', '.join(known_trades()[:12])}…[/yellow]"
+                    )
+                else:
+                    console.print(f"[blue]trade {trade!r} → {len(filters)} Overpass filter(s)[/blue]")
+
         pack_spec = load_pack(Path(f"packs/{pack}"))
         async with session_scope() as s:
             # Ensure an offer + campaign exist
@@ -324,8 +370,8 @@ def pipeline_run(
                 id=new_id(),
                 offer_id=offer.id,
                 pack_id=pack_row.id,
-                name=f"{pack} @ ({lat},{lng}) r={radius_km}km",
-                area=f"{lat},{lng}",
+                name=f"{trade} @ {area or f'({lat:.3f},{lng:.3f})'} r={radius_km}km",
+                area=area or f"{lat},{lng}",
                 size_min=pack_spec.size_min,
                 size_max=pack_spec.size_max,
                 score_threshold=70,
@@ -340,6 +386,7 @@ def pipeline_run(
                 lat=lat, lng=lng, radius_km=radius_km,
                 pack=pack_spec,
                 limit=limit,
+                categories=filters,
             )
             campaign.status = "completed"
 

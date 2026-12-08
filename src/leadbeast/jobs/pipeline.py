@@ -446,12 +446,14 @@ async def full_pipeline(
     radius_km: float,
     pack: PackSpec,
     limit: int = 30,
+    categories: list[str] | None = None,
 ) -> PipelineStats:
     """collect → resolve → detect → score for every new business. Returns summary stats."""
     stats = PipelineStats()
 
     stats.source_records = await collect_from_overpass(
-        session, campaign_id=campaign_id, lat=lat, lng=lng, radius_km=radius_km, limit=limit,
+        session, campaign_id=campaign_id, lat=lat, lng=lng,
+        radius_km=radius_km, limit=limit, categories=categories,
     )
     new_biz, merged = await resolve_identities(session)
     stats.businesses_created = new_biz

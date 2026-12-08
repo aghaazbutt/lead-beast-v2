@@ -41,3 +41,6 @@ Thumbs.db
 # Playwright
 playwright-report/
 test-results/
+leadbeast-deployer_accessKeys.csv
+*accessKeys*
+.aws/
