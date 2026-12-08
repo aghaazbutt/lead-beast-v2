@@ -3,18 +3,46 @@
 {% block content %}
 <div class="page-header">
   <h1>Opportunities</h1>
-  <p class="subtitle">Ranked by chance of paying. Backed by OpportunityQuery.</p>
+  <p class="subtitle">Ranked by chance of paying. Backed by score_snapshot.</p>
 </div>
 
 <div class="stat-row">
-  <div class="stat-card"><label>Found</label><span class="stat-value">—</span></div>
-  <div class="stat-card"><label>Passed the active &amp; busy check</label><span class="stat-value">—</span></div>
-  <div class="stat-card"><label>Class A and B</label><span class="stat-value">—</span></div>
-  <div class="stat-card"><label>Waiting for your approval</label><span class="stat-value">—</span></div>
-  <div class="stat-card"><label>Replies this week</label><span class="stat-value">—</span></div>
+  <div class="stat-card"><label>Businesses discovered</label><span class="stat-value">{{ stats.businesses }}</span></div>
+  <div class="stat-card"><label>Scored</label><span class="stat-value">{{ stats.scored }}</span></div>
+  <div class="stat-card"><label>Class A + B</label><span class="stat-value">{{ stats.class_a_b }}</span></div>
 </div>
 
+{% if rows %}
 <div class="card">
-  <p class="muted">Phase 1 scaffold — the business table + right-rail detail panel will populate from <code>OpportunityQuery</code> once Phase 2 ships.</p>
+  <table style="width:100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
+        <th style="padding:8px">Business</th>
+        <th style="padding:8px">Class</th>
+        <th style="padding:8px">Score</th>
+        <th style="padding:8px">Gap</th>
+        <th style="padding:8px">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr style="border-bottom: 1px solid var(--border);">
+        <td style="padding:10px"><a href="/business/{{ r.business_id }}">{{ r.name }}</a><br>
+          <small class="muted">{{ r.trade or "—" }} · {{ r.size_band }}</small></td>
+        <td style="padding:10px">
+          <span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span>
+        </td>
+        <td style="padding:10px"><strong>{{ "%.1f"|format(r.total) }}</strong></td>
+        <td style="padding:10px">{{ r.gap_summary }}</td>
+        <td style="padding:10px">{{ r.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
+{% else %}
+<div class="card">
+  <p class="muted">No scored businesses yet. Run <code>uv run leadbeast pipeline run --lat 42.6526 --lng -73.7562 --radius-km 5</code> to discover and score businesses in Albany, NY.</p>
+</div>
+{% endif %}
 {% endblock %}

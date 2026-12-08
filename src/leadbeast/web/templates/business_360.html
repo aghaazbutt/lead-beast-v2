@@ -2,11 +2,71 @@
 {% block title %}Business 360 — LeadBeast{% endblock %}
 {% block content %}
 <div class="page-header">
-  <a href="/opportunities">&larr; Back to Opportunities</a>
-  <h1>Business 360</h1>
-  <p class="subtitle">Business ID: <code>{{ business_id }}</code></p>
+  <a href="/opportunities" class="muted">&larr; Back to Opportunities</a>
+  {% if business %}
+    <h1>{{ business.canonical_name }}</h1>
+    <p class="subtitle">
+      {% if business.trade %}{{ business.trade }}{% endif %}
+      {% if business.address and business.address.city %} · {{ business.address.city }}{% if business.address.state %}, {{ business.address.state }}{% endif %}{% endif %}
+      {% if business.size_band %} · {{ business.size_band }}{% endif %}
+      {% if business.operating_style %} · {{ business.operating_style }}{% endif %}
+    </p>
+  {% else %}
+    <h1>Business not found</h1>
+    <p class="subtitle">ID <code>{{ business_id }}</code></p>
+  {% endif %}
 </div>
+
+{% if snapshot %}
+<div class="stat-row">
+  <div class="stat-card"><label>Score</label><span class="stat-value">{{ "%.1f"|format(snapshot.total) }}</span></div>
+  <div class="stat-card"><label>Class</label><span class="stat-value">
+    <span class="badge badge-class-{{ snapshot.cls.lower() }}">{{ snapshot.cls }}</span></span></div>
+  <div class="stat-card"><label>Confidence</label><span class="stat-value">{{ snapshot.confidence }}</span></div>
+  <div class="stat-card"><label>Need</label><span class="stat-value">{{ "%.1f"|format(snapshot.need) }}</span></div>
+  <div class="stat-card"><label>Ability</label><span class="stat-value">{{ "%.1f"|format(snapshot.ability) }}</span></div>
+  <div class="stat-card"><label>Timing</label><span class="stat-value">{{ "%.1f"|format(snapshot.timing) }}</span></div>
+  <div class="stat-card"><label>Reach</label><span class="stat-value">{{ "%.1f"|format(snapshot.reach) }}</span></div>
+</div>
+
 <div class="card">
-  <p class="muted">Panels (Evidence table, Other agency opportunities, 3-peer comparison, Problems found, Operating style, Marketing tools detected, Is it worth the price, Checks before outreach, Recommended move) wire up in Phase 4 from <code>BusinessView</code>.</p>
+  <h2>Gate results</h2>
+  <table style="width:100%; border-collapse: collapse;">
+    <thead><tr><th style="padding:6px">Gate</th><th style="padding:6px">Result</th><th style="padding:6px">Value / Threshold</th></tr></thead>
+    <tbody>
+      {% for g in gates %}
+      <tr><td style="padding:6px">{{ g.gate }}</td>
+          <td style="padding:6px">{{ "pass" if g.passed else "fail" }}</td>
+          <td style="padding:6px">{{ g.value }} / {{ g.threshold }}{% if g.reason %} ({{ g.reason }}){% endif %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
+{% endif %}
+
+{% if evidence %}
+<div class="card">
+  <h2>Evidence</h2>
+  <table style="width:100%; border-collapse: collapse;">
+    <thead><tr>
+      <th style="padding:6px; text-align:left">Signal</th>
+      <th style="padding:6px; text-align:left">State</th>
+      <th style="padding:6px; text-align:left">Source</th>
+      <th style="padding:6px; text-align:left">Confidence</th>
+    </tr></thead>
+    <tbody>
+      {% for e in evidence %}
+      <tr style="border-bottom: 1px solid var(--border);">
+        <td style="padding:6px"><code>{{ e.signal }}</code></td>
+        <td style="padding:6px">{{ e.state }}</td>
+        <td style="padding:6px">
+          {% if e.source_url %}<a href="{{ e.source_url }}">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}
+        </td>
+        <td style="padding:6px">{{ e.confidence }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
 {% endblock %}

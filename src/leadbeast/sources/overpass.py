@@ -6,6 +6,7 @@ no bypass, polite jittered requests via core.http.Fetcher.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 
 import httpx
@@ -83,19 +84,24 @@ class OverpassSource(BaseSource):
             for url in urls:
                 try:
                     resp = await client.post(url, data=query)
-                    if resp.status_code == 200:
-                        text = resp.text
-                        if "permanently banned" in text.lower():
-                            logger.warning("overpass.ip_banned", url=url)
-                            last_err = RuntimeError("ip_banned")
-                            continue
-                        return resp.json()
-                    elif resp.status_code in (429, 503):
+                    text = resp.text
+                    lowered = text.lower()
+                    if "permanently banned" in lowered or "forbidden" in lowered[:200]:
+                        logger.warning("overpass.ip_banned", url=url, status=resp.status_code)
+                        last_err = RuntimeError("ip_banned")
+                        continue
+                    if resp.status_code in (429, 503):
                         logger.warning("overpass.rate_limited", url=url, status=resp.status_code)
                         last_err = RuntimeError(f"rate_limited:{resp.status_code}")
                         continue
-                    else:
-                        last_err = RuntimeError(f"http:{resp.status_code}")
+                    if resp.status_code == 200:
+                        try:
+                            return resp.json()
+                        except (ValueError, json.JSONDecodeError):
+                            logger.warning("overpass.non_json", url=url, head=text[:120])
+                            last_err = RuntimeError("non_json_response")
+                            continue
+                    last_err = RuntimeError(f"http:{resp.status_code}")
                 except httpx.HTTPError as e:
                     last_err = e
                     continue

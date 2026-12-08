@@ -28,12 +28,15 @@ golden_app = typer.Typer(no_args_is_help=True)
 health_app = typer.Typer(no_args_is_help=True)
 pack_app = typer.Typer(no_args_is_help=True)
 
+pipeline_app = typer.Typer(no_args_is_help=True)
+
 app.add_typer(db_app, name="db")
 app.add_typer(campaign_app, name="campaign")
 app.add_typer(run_app, name="run")
 app.add_typer(golden_app, name="golden")
 app.add_typer(health_app, name="health")
 app.add_typer(pack_app, name="pack")
+app.add_typer(pipeline_app, name="pipeline")
 
 
 @app.command()
@@ -97,6 +100,9 @@ def seed(packs_dir: Path = Path("packs")) -> None:
             loaded = 0
             for d in sorted(packs_dir.iterdir()):
                 if not d.is_dir():
+                    continue
+                if not (d / "pack.yaml").exists():
+                    console.print(f"[yellow]skip {d.name}: no pack.yaml[/yellow]")
                     continue
                 spec = load_pack(d)
                 existing_pack = (
@@ -215,6 +221,142 @@ def health_probe(target: str = "all") -> None:
         colour = "green" if status == "healthy" else "yellow"
         t.add_row(name, f"[{colour}]{status}[/{colour}]")
     console.print(t)
+
+
+# ---- pipeline --------------------------------------------------------------
+@pipeline_app.command("seed-synthetic")
+def pipeline_seed_synthetic(count: int = 5) -> None:
+    """Seed N realistic SourceRecord rows so the pipeline + UI work offline.
+
+    Useful when Overpass is unreachable (IP ban). Mimics what Overpass would
+    return for a small HVAC/plumbing/cafe sample around Albany, NY.
+    """
+    import asyncio
+    import random
+
+    from leadbeast.core.db import session_scope
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import SourceRecord
+
+    sample = [
+        {"name": "Hartwell Heating and Air", "website": "roto-rooter.com", "phone": "+15185550142", "trade": "hvac"},
+        {"name": "Lakeview Family Dental", "website": "bankrate.com", "phone": "+15185550199", "trade": "dentist"},
+        {"name": "Norris Roofing Crew", "website": "example.com", "phone": "+13155550100", "trade": "roofer"},
+        {"name": "Bishop and Sons Electric", "website": "google.com", "phone": "+15855550101", "trade": "electrician"},
+        {"name": "Maple Street Bakery", "website": "wikipedia.org", "phone": "+17165550102", "trade": "bakery"},
+        {"name": "Corbin Auto Repair", "website": "iana.org", "phone": "+15185550199", "trade": "auto_repair"},
+        {"name": "ABC HVAC Services", "website": "python.org", "phone": "+15185552020", "trade": "hvac"},
+        {"name": "Downtown Cafe", "website": "fastapi.tiangolo.com", "phone": "+15185552121", "trade": "cafe"},
+    ]
+
+    async def _run() -> None:
+        async with session_scope() as s:
+            for i, b in enumerate(sample[:count]):
+                rec = SourceRecord(
+                    id=new_id(),
+                    source="S10",
+                    external_id=f"synthetic:{i}",
+                    payload={
+                        "name": b["name"],
+                        "phone": b["phone"],
+                        "website": f"https://{b['website']}",
+                        "addr_street": "100 Main St",
+                        "addr_city": "Albany",
+                        "addr_state": "NY",
+                        "addr_postcode": "12207",
+                        "trade_tags": {"craft": b["trade"]},
+                        "lat": 42.65 + random.uniform(-0.05, 0.05),
+                        "lng": -73.75 + random.uniform(-0.05, 0.05),
+                        "osm_tags": {"craft": b["trade"]},
+                    },
+                )
+                s.add(rec)
+        console.print(f"[green]seeded {count} synthetic source_record rows[/green]")
+
+    asyncio.run(_run())
+
+
+@pipeline_app.command("run")
+def pipeline_run(
+    lat: float = typer.Option(42.6526, help="Center latitude (default: Albany, NY)"),
+    lng: float = typer.Option(-73.7562, help="Center longitude"),
+    radius_km: float = typer.Option(5.0),
+    pack: str = typer.Option("visibility_gap"),
+    limit: int = typer.Option(30),
+    category: list[str] = typer.Option(None, help="Overpass filter, e.g. amenity=restaurant"),
+) -> None:
+    """Run the full collect → resolve → detect → score pipeline against the DB.
+
+    Writes source_record, business, identity_link, evidence_event, score_snapshot,
+    gate_result, audit rows. Idempotent — reruns skip already-seen SourceRecords.
+    """
+    import asyncio
+    from pathlib import Path
+    from sqlalchemy import select
+
+    from leadbeast.core.db import session_scope
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Campaign, Offer, Pack as PackRow
+    from leadbeast.jobs.pipeline import full_pipeline
+    from leadbeast.packs.loader import load_pack
+
+    async def _run() -> None:
+        pack_spec = load_pack(Path(f"packs/{pack}"))
+        async with session_scope() as s:
+            # Ensure an offer + campaign exist
+            offer = (await s.execute(select(Offer))).scalars().first()
+            if offer is None:
+                offer = Offer(
+                    name="Visibility audit and fix",
+                    monthly_fee=149.0,
+                    customer_value_low=357.0,
+                    customer_value_high=745.0,
+                )
+                s.add(offer)
+                await s.flush()
+            pack_row = (await s.execute(
+                select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+            )).scalar_one_or_none()
+            if pack_row is None:
+                console.print("[red]pack not seeded. Run `leadbeast seed`.[/red]")
+                raise typer.Exit(1)
+            campaign = Campaign(
+                id=new_id(),
+                offer_id=offer.id,
+                pack_id=pack_row.id,
+                name=f"{pack} @ ({lat},{lng}) r={radius_km}km",
+                area=f"{lat},{lng}",
+                size_min=pack_spec.size_min,
+                size_max=pack_spec.size_max,
+                score_threshold=70,
+                status="running",
+            )
+            s.add(campaign)
+            await s.flush()
+
+            stats = await full_pipeline(
+                s,
+                campaign_id=campaign.id,
+                lat=lat, lng=lng, radius_km=radius_km,
+                pack=pack_spec,
+                limit=limit,
+            )
+            campaign.status = "completed"
+
+        t = Table(title="Pipeline run complete")
+        t.add_column("Stage"); t.add_column("Count", justify="right")
+        t.add_row("Source records fetched", str(stats.source_records))
+        t.add_row("Businesses created", str(stats.businesses_created))
+        t.add_row("Businesses merged", str(stats.businesses_merged))
+        t.add_row("Detectors run", str(stats.detectors_run))
+        t.add_row("Evidence events", str(stats.evidence_events))
+        t.add_row("Businesses scored", str(stats.scored))
+        for cls in ("A", "B", "C", "D", "review"):
+            t.add_row(f"  class {cls}", str(stats.class_mix.get(cls, 0)))
+        console.print(t)
+        console.print(f"\n[green]Open http://localhost:8000/opportunities to browse the results.[/green]")
+
+    asyncio.run(_run())
 
 
 # ---- workers ---------------------------------------------------------------

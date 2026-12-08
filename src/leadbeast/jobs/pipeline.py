@@ -1,0 +1,473 @@
+"""Pipeline stages per Dev Spec §7 — DB-aware.
+
+Each function takes an async SQLAlchemy session and runs one stage, writing
+its outputs to the correct tables. Idempotent: rerunning on the same inputs
+yields the same rows (uniqueness enforced by source_record.external_id + the
+business dedupe key).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from leadbeast.audit.assembler import build_audit
+from leadbeast.audit.report import render_audit_html
+from leadbeast.core.clock import now
+from leadbeast.core.ids import new_id
+from leadbeast.core.logging import get_logger
+import leadbeast.detectors  # noqa: F401 — register all detectors
+from leadbeast.core.models import (
+    Audit,
+    Business,
+    DetectorRun,
+    EvidenceEventModel,
+    GateResultModel,
+    IdentityLink,
+    ScoreSnapshot,
+    SourceRecord,
+)
+from leadbeast.detectors.agency.email_capture import EmailCapturePresent
+from leadbeast.detectors.agency.ssl_present import SSLPresent
+from leadbeast.detectors.base import DetectorContext
+from leadbeast.detectors.listing_claimed import ListingClaimed
+from leadbeast.detectors.marketing_stack import MarketingStack
+from leadbeast.detectors.operating_style import OperatingStyleDetector
+from leadbeast.detectors.schema_presence import SchemaPresence
+from leadbeast.detectors.size_estimate import SizeEstimate
+from leadbeast.detectors.vitality import VitalityDetector
+from leadbeast.detectors.website_presence import WebsitePresence
+from leadbeast.detectors.website_quality import WebsiteQuality
+from leadbeast.evidence.fold import resolve
+from leadbeast.evidence.freshness import freshness_for
+from leadbeast.identity.compare import compare
+from leadbeast.identity.decide import decide
+from leadbeast.identity.normalize import normalize
+from leadbeast.packs.schema import PackSpec
+from leadbeast.scoring.engine import score as score_fn
+from leadbeast.scoring.facts import Facts
+from leadbeast.sources.base import SourceQuery
+from leadbeast.sources.overpass import OverpassSource
+
+logger = get_logger(__name__)
+
+
+async def _safe_iter(gen):
+    """Async-iterate but swallow adapter failures (log + stop)."""
+    try:
+        async for item in gen:
+            yield item
+    except Exception as e:
+        logger.warning("source.iter_failed", error=str(e))
+        return
+
+
+@dataclass
+class PipelineStats:
+    source_records: int = 0
+    businesses_created: int = 0
+    businesses_merged: int = 0
+    detectors_run: int = 0
+    evidence_events: int = 0
+    scored: int = 0
+    class_mix: dict[str, int] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.class_mix is None:
+            self.class_mix = {"A": 0, "B": 0, "C": 0, "D": 0, "review": 0}
+
+
+# ---------------------------------------------------------- Stage 1: collect
+async def collect_from_overpass(
+    session: AsyncSession,
+    *,
+    campaign_id: UUID,
+    lat: float,
+    lng: float,
+    radius_km: float = 5.0,
+    limit: int = 50,
+    categories: list[str] | None = None,
+) -> int:
+    """Query Overpass + persist SourceRecord rows. Returns count written."""
+    source = OverpassSource()
+    written = 0
+    try:
+        gen = source.fetch(
+            SourceQuery(lat=lat, lng=lng, radius_km=radius_km, limit=limit, categories=categories or [])
+        )
+    except Exception as e:
+        logger.warning("collect.fetch_setup_failed", error=str(e))
+        return 0
+
+    async for rec in _safe_iter(gen):
+        existing = (
+            await session.execute(
+                select(SourceRecord).where(
+                    SourceRecord.source == rec.source,
+                    SourceRecord.external_id == rec.external_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing:
+            continue
+        session.add(
+            SourceRecord(
+                id=rec.id,
+                source=rec.source,
+                external_id=rec.external_id,
+                fetched_at=rec.fetched_at,
+                payload=rec.payload,
+            )
+        )
+        written += 1
+    await session.flush()
+    logger.info("collect.done", written=written, campaign=str(campaign_id))
+    return written
+
+
+# ---------------------------------------------------------- Stage 2: resolve
+async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
+    """Convert unresolved SourceRecord rows into Business rows. Returns (new, merged)."""
+    unresolved = (
+        await session.execute(
+            select(SourceRecord).where(SourceRecord.business_id.is_(None))
+        )
+    ).scalars().all()
+
+    new_biz = 0
+    merged = 0
+    for rec in unresolved:
+        p = rec.payload or {}
+        name = p.get("name") or "unknown"
+        nrm = normalize(
+            name=name,
+            phone=p.get("phone"),
+            website=p.get("website"),
+            address={
+                "street": p.get("addr_street"),
+                "city": p.get("addr_city"),
+                "state": p.get("addr_state"),
+                "postcode": p.get("addr_postcode"),
+            },
+        )
+
+        # Find a merge candidate among existing businesses with shared blocking key
+        candidates: list[Business] = (
+            await session.execute(select(Business))
+        ).scalars().all()
+
+        best: tuple[float, Business | None] = (0.0, None)
+        for biz in candidates:
+            biz_nrm = normalize(
+                name=biz.canonical_name,
+                phone=biz.phone_e164,
+                website=f"https://{biz.domain}" if biz.domain else None,
+                address=biz.address or {},
+            )
+            cmp = compare(nrm, biz_nrm)
+            if cmp.score > best[0]:
+                best = (cmp.score, biz)
+
+        decision = decide(type("Dummy", (), {"score": best[0], "reasons": []})())
+        if decision.kind == "merge" and best[1] is not None:
+            rec.business_id = best[1].id
+            session.add(
+                IdentityLink(
+                    business_id=best[1].id,
+                    source_record_id=rec.id,
+                    match_score=best[0],
+                    rule="auto_merge",
+                )
+            )
+            merged += 1
+        else:
+            biz = Business(
+                id=new_id(),
+                canonical_name=name,
+                phone_e164=nrm.phone_e164,
+                domain=nrm.domain,
+                address={
+                    "street": nrm.street,
+                    "city": nrm.city,
+                    "state": nrm.state,
+                    "postcode": nrm.postcode,
+                },
+                trade=next(iter((p.get("trade_tags") or {}).values()), None),
+                lat=p.get("lat"),
+                lng=p.get("lng"),
+                geocoded_at=now() if p.get("lat") and p.get("lng") else None,
+            )
+            session.add(biz)
+            await session.flush()
+            rec.business_id = biz.id
+            session.add(
+                IdentityLink(
+                    business_id=biz.id,
+                    source_record_id=rec.id,
+                    match_score=1.0,
+                    rule="first_seen",
+                )
+            )
+            new_biz += 1
+
+    await session.flush()
+    logger.info("resolve.done", new=new_biz, merged=merged)
+    return new_biz, merged
+
+
+# ---------------------------------------------------------- Stage 3: detect
+_DETECTORS = [
+    WebsitePresence(),
+    WebsiteQuality(),
+    SchemaPresence(),
+    MarketingStack(),
+    ListingClaimed(),
+    VitalityDetector(),
+    SizeEstimate(),
+    OperatingStyleDetector(),
+    EmailCapturePresent(),
+    SSLPresent(),
+]
+
+
+async def detect_signals(session: AsyncSession, *, business_id: UUID) -> int:
+    """Run every detector on a business, persist evidence_event rows. Returns event count."""
+    biz = await session.get(Business, business_id)
+    if biz is None:
+        return 0
+
+    ctx = DetectorContext(
+        business_id=biz.id,
+        name=biz.canonical_name,
+        domain=biz.domain,
+        website=f"https://{biz.domain}" if biz.domain else None,
+        phone_e164=biz.phone_e164,
+        address=biz.address,
+        trade=biz.trade,
+        raw={"osm_tags": {}},  # richer OSM tags land in a future migration
+    )
+
+    import asyncio
+
+    run_started = now()
+    results = await asyncio.gather(
+        *[d.run(ctx) for d in _DETECTORS],
+        return_exceptions=True,
+    )
+
+    total_events = 0
+    for d, r in zip(_DETECTORS, results, strict=False):
+        if isinstance(r, Exception):
+            session.add(
+                DetectorRun(
+                    business_id=biz.id,
+                    detector=d.name,
+                    version=d.version,
+                    started_at=run_started,
+                    ended_at=now(),
+                    ok=False,
+                    error=str(r)[:500],
+                    cost_cents=0,
+                )
+            )
+            continue
+        session.add(
+            DetectorRun(
+                business_id=biz.id,
+                detector=d.name,
+                version=d.version,
+                started_at=run_started,
+                ended_at=now(),
+                ok=True,
+                cost_cents=r.cost_cents,
+            )
+        )
+        for ev in r.events:
+            session.add(
+                EvidenceEventModel(
+                    id=ev.id,
+                    business_id=ev.business_id,
+                    signal=ev.signal,
+                    state=ev.state,
+                    value=ev.value,
+                    source=ev.source,
+                    source_url=str(ev.source_url) if ev.source_url else None,
+                    span=ev.span,
+                    observed_at=ev.observed_at,
+                    detector=ev.detector,
+                    detector_version=ev.detector_version,
+                    confidence=ev.confidence,
+                )
+            )
+            total_events += 1
+    await session.flush()
+    return total_events
+
+
+# ---------------------------------------------------------- Stage 4: score
+async def score_business(
+    session: AsyncSession,
+    *,
+    business_id: UUID,
+    campaign_id: UUID,
+    pack: PackSpec,
+) -> ScoreSnapshot | None:
+    """Fold evidence, call score(), persist ScoreSnapshot + GateResult rows."""
+    rows = (
+        await session.execute(
+            select(EvidenceEventModel).where(EvidenceEventModel.business_id == business_id)
+        )
+    ).scalars().all()
+    if not rows:
+        return None
+
+    from leadbeast.domain.evidence import EvidenceEvent
+
+    events_by_signal: dict[str, list[EvidenceEvent]] = defaultdict(list)
+    for row in rows:
+        try:
+            events_by_signal[row.signal].append(
+                EvidenceEvent(
+                    id=row.id,
+                    business_id=row.business_id,
+                    signal=row.signal,
+                    state=row.state,  # type: ignore[arg-type]
+                    value=row.value,
+                    source=row.source,
+                    source_url=row.source_url,
+                    span=row.span,
+                    observed_at=row.observed_at,
+                    detector=row.detector,
+                    detector_version=row.detector_version,
+                    confidence=row.confidence,  # type: ignore[arg-type]
+                    supersedes_id=row.supersedes_id,
+                )
+            )
+        except Exception:
+            continue
+
+    now_ts = now()
+    resolved = {
+        sig: resolve(evs, window=freshness_for(sig), now=now_ts)
+        for sig, evs in events_by_signal.items()
+    }
+
+    vitality_count = sum(
+        1 for r in resolved.values()
+        if r.signal in ("open_status", "has_website", "recent_activity", "licence_active")
+        and r.state in ("observed_yes", "manually_verified")
+    )
+
+    biz = await session.get(Business, business_id)
+    has_contact = bool(biz and (biz.phone_e164 or biz.domain))
+
+    facts = Facts(
+        business_id=business_id,
+        resolved=resolved,
+        vitality_signals_present=vitality_count,
+        service_fit=80.0,
+        winnability=70.0,
+        has_usable_contact=has_contact,
+    )
+    result = score_fn(facts, pack, campaign_id=campaign_id)
+
+    snap = ScoreSnapshot(
+        business_id=business_id,
+        campaign_id=campaign_id,
+        pack_version=pack.version,
+        need=result.need,
+        ability=result.ability,
+        timing=result.timing,
+        reach=result.reach,
+        coverage=result.coverage,
+        confidence=result.confidence,
+        total=result.total,
+        cls=result.cls,
+        reasons=[r.model_dump(mode="json") for r in result.reasons],
+        gap_types=sorted(result.gap_types),
+    )
+    session.add(snap)
+    await session.flush()
+    for g in result.gates:
+        session.add(
+            GateResultModel(
+                snapshot_id=snap.id,
+                gate=g.gate,
+                passed=g.passed,
+                value=g.value,
+                threshold=g.threshold,
+                reason=g.reason,
+            )
+        )
+
+    # Build + persist the audit
+    audit_report = build_audit(
+        business_id=business_id,
+        business_name=biz.canonical_name if biz else "unknown",
+        facts=facts,
+        monthly_fee=149.0,
+        customer_value_low=357.0,
+        customer_value_high=745.0,
+    )
+    session.add(
+        Audit(
+            business_id=business_id,
+            snapshot_id=snap.id,
+            findings=[
+                {
+                    "signal": f.signal,
+                    "state": f.state,
+                    "source": f.source,
+                    "source_url": f.source_url,
+                }
+                for f in audit_report.findings
+            ],
+            peer_set=audit_report.peers,
+            payback={"low": audit_report.payback_range[0], "high": audit_report.payback_range[1]},
+            report_path=None,
+        )
+    )
+    await session.flush()
+    return snap
+
+
+# ---------------------------------------------------------- Convenience
+async def full_pipeline(
+    session: AsyncSession,
+    *,
+    campaign_id: UUID,
+    lat: float,
+    lng: float,
+    radius_km: float,
+    pack: PackSpec,
+    limit: int = 30,
+) -> PipelineStats:
+    """collect → resolve → detect → score for every new business. Returns summary stats."""
+    stats = PipelineStats()
+
+    stats.source_records = await collect_from_overpass(
+        session, campaign_id=campaign_id, lat=lat, lng=lng, radius_km=radius_km, limit=limit,
+    )
+    new_biz, merged = await resolve_identities(session)
+    stats.businesses_created = new_biz
+    stats.businesses_merged = merged
+
+    businesses = (await session.execute(select(Business))).scalars().all()
+    for biz in businesses:
+        n = await detect_signals(session, business_id=biz.id)
+        stats.evidence_events += n
+        stats.detectors_run += len(_DETECTORS)
+
+        snap = await score_business(
+            session, business_id=biz.id, campaign_id=campaign_id, pack=pack,
+        )
+        if snap is not None:
+            stats.scored += 1
+            stats.class_mix[snap.cls] = stats.class_mix.get(snap.cls, 0) + 1
+
+    return stats

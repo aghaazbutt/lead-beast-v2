@@ -146,9 +146,7 @@ class Business(Base):
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now, onupdate=now)
 
-    __table_args__ = (
-        Index("idx_business_geom", "geom", postgresql_using="gist"),
-    )
+    # geoalchemy2 Geography(spatial_index=True) auto-creates idx_business_geom
 
 
 class SourceRecord(Base):
