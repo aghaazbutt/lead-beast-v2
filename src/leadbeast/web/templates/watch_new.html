@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}New watch — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>New Panic Watch</h1>
+  <p class="subtitle">A saved rule that pings you the moment a business matches.</p>
+</div>
+
+<form method="post" action="/watches/create">
+<div class="card">
+  <h2>What should trigger an alert?</h2>
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem;">
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Name</label>
+      <input name="name" value="Roofers in Albany, rising pressure" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;" required>
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Minimum pressure (0-100)</label>
+      <input name="min_pressure" type="number" value="60" min="0" max="100" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Industries (comma separated)</label>
+      <input name="industries" value="hvac,roofing,plumbing" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Areas (comma separated, e.g. 'Albany, NY')</label>
+      <input name="areas" value="Albany, NY" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Minimum class</label>
+      <select name="min_class" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+        <option value="A">A only</option>
+        <option value="B" selected>B or better</option>
+        <option value="review">Review-required or better</option>
+      </select>
+    </div>
+    <div style="display:flex; align-items:center; padding-top:20px;">
+      <label><input type="checkbox" name="rising_only" checked> Rising pressure only</label>
+    </div>
+  </div>
+  <p style="margin-top:1rem;">
+    <button class="btn" type="submit">Create watch</button>
+    <a class="btn secondary" href="/alerts" style="margin-left:0.5rem;">Cancel</a>
+  </p>
+</div>
+</form>
+{% endblock %}

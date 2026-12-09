@@ -50,6 +50,21 @@ async def health() -> dict:
     }
 
 
+@app.get("/api/ai/test", response_class=JSONResponse)
+async def ai_test(prompt: str = "Say 'hello' in exactly one word.") -> JSONResponse:
+    """Smoke-test the configured LLM provider end-to-end."""
+    from leadbeast.ai.client import get_model_client
+    try:
+        client = get_model_client()
+        healthy = await client.health()
+        if not healthy:
+            return JSONResponse({"provider": client.name, "ok": False, "error": "no_api_key_or_unreachable"})
+        text = await client.text(prompt, max_tokens=50)
+        return JSONResponse({"provider": client.name, "ok": True, "response": text.strip()})
+    except Exception as e:
+        return JSONResponse({"provider": "unknown", "ok": False, "error": str(e)}, status_code=500)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request) -> HTMLResponse:
     """Landing page — redirects to Opportunities once a campaign exists."""
@@ -260,13 +275,78 @@ async def market(request: Request) -> HTMLResponse:
 
 @app.get("/alerts", response_class=HTMLResponse)
 async def alerts(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "panic_alerts.html", {})
+    from leadbeast.api.alerts import alerts_page_data
+    try:
+        async with session_scope() as s:
+            data = await alerts_page_data(s)
+    except Exception as e:
+        logger.warning("alerts.db_error", error=str(e))
+        data = {
+            "active_watches": 0, "paused_watches": 0, "alerts_today": 0,
+            "awaiting": 0, "inbox": [], "watches": [], "channels": [],
+        }
+    return templates.TemplateResponse(request, "panic_alerts.html", data)
 
 
 @app.get("/alerts/count", response_class=HTMLResponse)
 async def alerts_count() -> HTMLResponse:
     """HTMX polling endpoint for the sidebar badge."""
-    return HTMLResponse("0")
+    from sqlalchemy import func, select
+    from leadbeast.core.models import PanicAlert
+    try:
+        async with session_scope() as s:
+            n = (await s.execute(
+                select(func.count()).select_from(PanicAlert)
+                .where(PanicAlert.status.in_(["pending", "held"]))
+            )).scalar() or 0
+    except Exception:
+        n = 0
+    return HTMLResponse(str(n))
+
+
+@app.get("/watches/new", response_class=HTMLResponse)
+async def watch_new(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(request, "watch_new.html", {})
+
+
+@app.post("/watches/create", response_class=HTMLResponse)
+async def watch_create(
+    request: Request,
+    name: str = Form(...),
+    industries: str = Form(""),
+    areas: str = Form(""),
+    aspects: str = Form(""),
+    min_pressure: int = Form(60),
+    rising_only: str = Form(""),
+    min_class: str = Form("B"),
+) -> HTMLResponse:
+    from leadbeast.api.alerts import create_watch
+    industries_l = [s.strip() for s in industries.split(",") if s.strip()]
+    areas_l = [s.strip() for s in areas.split(",") if s.strip()]
+    aspects_l = [s.strip() for s in aspects.split(",") if s.strip()]
+    try:
+        async with session_scope() as s:
+            await create_watch(
+                s, name=name, industries=industries_l, areas=areas_l, aspects=aspects_l,
+                min_pressure=min_pressure, rising_only=bool(rising_only),
+                min_class=min_class,
+            )
+    except Exception as e:
+        logger.warning("watch_create.error", error=str(e))
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/alerts", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/alerts/evaluate", response_class=JSONResponse)
+async def alerts_evaluate() -> JSONResponse:
+    """Manually trigger watch evaluation (useful for a cron-less deployment)."""
+    from leadbeast.alerts.evaluator import evaluate_all_watches
+    try:
+        async with session_scope() as s:
+            stats = await evaluate_all_watches(s)
+        return JSONResponse(stats)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
 
 
 @app.get("/sources", response_class=HTMLResponse)

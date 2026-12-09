@@ -20,6 +20,7 @@ from leadbeast.detectors import (  # noqa: F401 — side-effect imports
     review_activity,
     schema_presence,
     size_estimate,
+    social_links,
     vitality,
     website_presence,
     website_quality,

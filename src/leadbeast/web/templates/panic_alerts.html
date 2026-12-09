@@ -3,9 +3,100 @@
 {% block content %}
 <div class="page-header">
   <h1>Panic Alerts</h1>
-  <p class="subtitle">LeadBeast watches around the clock and tells you the moment a business matches.</p>
+  <p class="subtitle">LeadBeast watches around the clock. You decide the category once; it tells you the moment a business matches.</p>
 </div>
-<div class="card">
-  <p class="muted">Inbox + watches + channel health + guardrails explanation wire up in Phase 4 (Dev Spec §20).</p>
+
+<div class="stat-row">
+  <div class="stat-card"><label>Active watches</label><span class="stat-value">{{ active_watches }}</span></div>
+  <div class="stat-card"><label>Alerts today</label><span class="stat-value" style="color:#B2403A;">{{ alerts_today }}</span></div>
+  <div class="stat-card"><label>Awaiting your review</label><span class="stat-value">{{ awaiting }}</span></div>
+  <div class="stat-card"><label>Paused watches</label><span class="stat-value">{{ paused_watches }}</span></div>
+</div>
+
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+  <div>
+    <div class="card">
+      <h2>Inbox <small class="muted" style="font-weight:400;">Newest first</small></h2>
+      {% if inbox %}
+      {% for a in inbox %}
+      <div style="border-bottom: 1px solid var(--border); padding: 12px 0;">
+        <div style="display:flex; justify-content:space-between; align-items:start;">
+          <div>
+            <strong>{{ a.business_name }}</strong>{% if a.area %} · {{ a.area }}{% endif %}
+            <div style="margin-top:4px; color: var(--text);">{{ a.line }}</div>
+            <div class="muted" style="font-size:0.85rem; margin-top:4px;">
+              Pressure {{ a.pressure }}, {{ a.direction }} · {{ a.status }}
+            </div>
+          </div>
+          <div class="muted" style="font-size:0.85rem;">{{ a.created_at.strftime("%H:%M") }}</div>
+        </div>
+        <div style="margin-top:8px;">
+          <a class="btn" href="/business/{{ a.business_id }}" style="padding:6px 12px; font-size:13px;">Open Business 360</a>
+          <button class="btn secondary" style="padding:6px 12px; font-size:13px; margin-left:4px;">Snooze</button>
+          <button class="btn secondary" style="padding:6px 12px; font-size:13px; margin-left:4px;">Not a fit</button>
+        </div>
+      </div>
+      {% endfor %}
+      {% else %}
+      <p class="muted" style="text-align:center; padding:2rem;">
+        No alerts yet. Create a watch on the right to get notified when businesses in your target categories show pressure.
+      </p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Your watches <a class="btn" href="/watches/new" style="float:right; padding:6px 14px; font-size:13px;">+ New watch</a></h2>
+      {% if watches %}
+      {% for w in watches %}
+      <div style="border-bottom:1px solid var(--border); padding:10px 0;">
+        <div style="display:flex; justify-content:space-between;">
+          <div>
+            <strong>{{ w.name }}</strong>
+            <div class="muted" style="font-size:0.85rem; margin-top:4px;">
+              {% if w.rule.industries %}{{ w.rule.industries|join(', ') }}{% else %}All industries{% endif %}
+              · min pressure {{ w.rule.min_pressure or 60 }}
+              {% if w.rule.rising_only %}· rising only{% endif %}
+            </div>
+          </div>
+          <div>
+            {% if w.enabled %}<span class="badge badge-class-a">On</span>
+            {% else %}<span class="badge badge-class-d">Off</span>{% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+      {% else %}
+      <p class="muted">No watches yet.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h2>How you're notified</h2>
+      <table style="width:100%;">
+        <tbody>
+          <tr><td>In-app inbox</td><td style="text-align:right;"><span class="badge badge-class-a">Healthy</span></td></tr>
+          {% for c in channels %}
+          <tr><td>{{ c.kind }}</td><td style="text-align:right;">
+            {% if c.healthy %}<span class="badge badge-class-a">Healthy</span>
+            {% else %}<span class="badge badge-class-d">Down</span>{% endif %}
+          </td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted" style="margin-top:0.75rem; font-size:0.85rem;">
+        Free and self-hosted first. Quiet hours 22:00–08:00 Asia/Karachi, pressure 85+ breaks through.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Guardrails</h2>
+      <p class="muted">
+        Alerts reach you only. Nothing is sent to a business without your approval, and pressure
+        never appears in a message. A watch under 90% precision goes to the digest, marked "unverified".
+      </p>
+    </div>
+  </div>
 </div>
 {% endblock %}

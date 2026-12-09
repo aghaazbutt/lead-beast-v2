@@ -40,6 +40,7 @@ from leadbeast.detectors.marketing_stack import MarketingStack
 from leadbeast.detectors.operating_style import OperatingStyleDetector
 from leadbeast.detectors.schema_presence import SchemaPresence
 from leadbeast.detectors.size_estimate import SizeEstimate
+from leadbeast.detectors.social_links import SocialLinks
 from leadbeast.detectors.vitality import VitalityDetector
 from leadbeast.detectors.website_presence import WebsitePresence
 from leadbeast.detectors.website_quality import WebsiteQuality
@@ -246,6 +247,7 @@ _DETECTORS = [
     OperatingStyleDetector(),
     EmailCapturePresent(),
     SSLPresent(),
+    SocialLinks(),
 ]
 
 
