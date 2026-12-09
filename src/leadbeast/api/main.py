@@ -59,7 +59,7 @@ async def ai_test(prompt: str = "Say 'hello' in exactly one word.") -> JSONRespo
         healthy = await client.health()
         if not healthy:
             return JSONResponse({"provider": client.name, "ok": False, "error": "no_api_key_or_unreachable"})
-        text = await client.text(prompt, max_tokens=50)
+        text = await client.text(prompt, max_tokens=300)
         return JSONResponse({"provider": client.name, "ok": True, "response": text.strip()})
     except Exception as e:
         return JSONResponse({"provider": "unknown", "ok": False, "error": str(e)}, status_code=500)
