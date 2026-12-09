@@ -14,6 +14,7 @@ business). Budget-gated: skipped when the key is missing.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import httpx
@@ -23,6 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from leadbeast.core.config import get_settings
 from leadbeast.core.logging import get_logger
 from leadbeast.core.models import Business, SourceRecord
+
+if TYPE_CHECKING:
+    from uuid import UUID
 
 logger = get_logger(__name__)
 
@@ -80,9 +84,15 @@ async def _text_search_first(
 
 
 async def enrich_business_domains(
-    session: AsyncSession, *, limit: int = 20
+    session: AsyncSession, *,
+    limit: int = 20,
+    business_id: "UUID | None" = None,  # type: ignore[name-defined]
 ) -> dict[str, int]:
     """Fill in Business.domain + phone for rows missing them via Places Details.
+
+    If `business_id` is given, only that one business is attempted (used by the
+    per-business pipeline step). Otherwise processes up to `limit` oldest rows
+    with no domain.
 
     Returns {attempted, updated, no_result, errors}.
     """
@@ -90,9 +100,13 @@ async def enrich_business_domains(
     if not key:
         return {"attempted": 0, "updated": 0, "skipped_no_key": 1}
 
-    needing = (await session.execute(
-        select(Business).where(Business.domain.is_(None)).limit(limit)
-    )).scalars().all()
+    if business_id is not None:
+        biz = await session.get(Business, business_id)
+        needing = [biz] if (biz is not None and not biz.domain) else []
+    else:
+        needing = (await session.execute(
+            select(Business).where(Business.domain.is_(None)).limit(limit)
+        )).scalars().all()
 
     attempted = 0
     updated = 0

@@ -27,7 +27,8 @@ logger = get_logger(__name__)
 def _make_connector() -> PsycopgConnector:
     s = get_settings()
     # Procrastinate wants plain psycopg kwargs (no SQLAlchemy dialect prefix).
-    url = s.database_url.get_secret_value()
+    # database_url is a PostgresDsn, not a SecretStr — str() gives the connstring.
+    url = str(s.database_url)
     url = url.replace("postgresql+psycopg://", "postgresql://")
     return PsycopgConnector(conninfo=url)
 

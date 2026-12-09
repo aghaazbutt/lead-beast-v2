@@ -593,8 +593,7 @@ async def process_business(
     if biz_row is not None and not biz_row.domain:
         try:
             from leadbeast.sources.places_details import enrich_business_domains
-            await enrich_business_domains(session, limit=1)
-            # Refresh in case Place Details filled domain/phone.
+            await enrich_business_domains(session, business_id=business_id)
             await session.refresh(biz_row)
         except Exception as e:
             logger.warning("process_business.enrich_failed",
