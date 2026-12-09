@@ -75,18 +75,95 @@ async def home(request: Request) -> HTMLResponse:
 
 @app.get("/opportunities", response_class=HTMLResponse)
 async def opportunities(request: Request) -> HTMLResponse:
+    from leadbeast.api.campaigns import unprocessed_count
     try:
         async with session_scope() as s:
             rows = await opportunity_rows(s, limit=100)
             stats = await opportunity_stats(s)
+            unprocessed = await unprocessed_count(s)
     except Exception as e:
         logger.warning("opportunities.db_error", error=str(e))
-        rows, stats = [], {"businesses": 0, "scored": 0, "class_a_b": 0}
+        rows, stats, unprocessed = [], {"businesses": 0, "scored": 0, "class_a_b": 0}, 0
     return templates.TemplateResponse(
         request,
         "opportunities.html",
-        {"rows": rows, "stats": stats},
+        {"rows": rows, "stats": stats, "unprocessed": unprocessed},
     )
+
+
+@app.get("/campaigns", response_class=HTMLResponse)
+async def campaigns_list_page(request: Request) -> HTMLResponse:
+    from leadbeast.api.campaigns import list_campaigns, unprocessed_count
+    try:
+        async with session_scope() as s:
+            campaigns = await list_campaigns(s)
+            unprocessed = await unprocessed_count(s)
+    except Exception as e:
+        logger.warning("campaigns_list.error", error=str(e))
+        campaigns, unprocessed = [], 0
+    return templates.TemplateResponse(
+        request, "campaigns_list.html",
+        {"campaigns": campaigns, "unprocessed": unprocessed},
+    )
+
+
+@app.post("/campaigns/process-all", response_class=HTMLResponse)
+async def campaigns_process_all(request: Request) -> HTMLResponse:
+    """Run the detector pipeline on every discovered-but-unscored business."""
+    from pathlib import Path
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select
+    from leadbeast.api.campaigns import unprocessed_business_ids
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Campaign, Offer, Pack as PackRow
+    from leadbeast.jobs.pipeline import process_business
+    from leadbeast.packs.loader import load_pack
+
+    try:
+        pack_spec = load_pack(Path("packs/visibility_gap"))
+        async with session_scope() as s:
+            offer = (await s.execute(select(Offer))).scalars().first()
+            if offer is None:
+                offer = Offer(
+                    name="Visibility audit and fix",
+                    monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
+                )
+                s.add(offer); await s.flush()
+            pack_row = (await s.execute(
+                select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+            )).scalar_one_or_none()
+            if pack_row is None:
+                raise RuntimeError("pack not seeded")
+            camp = (await s.execute(
+                select(Campaign).where(Campaign.name == "process-all").limit(1)
+            )).scalar_one_or_none()
+            if camp is None:
+                camp = Campaign(
+                    id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
+                    name="process-all", area="any", size_min=1, size_max=25, status="running",
+                )
+                s.add(camp); await s.flush()
+            ids = await unprocessed_business_ids(s, limit=200)
+            for bid in ids:
+                await process_business(
+                    s, business_id=bid, campaign_id=camp.id, pack=pack_spec,
+                )
+            camp.status = "completed"
+    except Exception as e:
+        logger.warning("process_all.error", error=str(e))
+    return RedirectResponse("/opportunities", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/campaigns/{campaign_id}/delete", response_class=HTMLResponse)
+async def campaigns_delete(request: Request, campaign_id: str) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.api.campaigns import delete_campaign
+    try:
+        async with session_scope() as s:
+            await delete_campaign(s, campaign_id=UUID(campaign_id))
+    except Exception as e:
+        logger.warning("campaign_delete.error", error=str(e))
+    return RedirectResponse("/campaigns", status_code=303)  # type: ignore[return-value]
 
 
 @app.get("/business/{business_id}", response_class=HTMLResponse)

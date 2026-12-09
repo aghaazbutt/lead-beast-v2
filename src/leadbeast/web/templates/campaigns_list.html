@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Campaigns — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Campaigns</h1>
+  <p class="subtitle">Every discovery + processing run you've kicked off.</p>
+</div>
+
+<div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+  <div>
+    <strong>{{ campaigns|length }}</strong> campaigns ·
+    <strong>{{ unprocessed }}</strong> businesses waiting to be processed
+  </div>
+  <div>
+    <a class="btn" href="/campaigns/new">+ New campaign</a>
+    {% if unprocessed > 0 %}
+    <form method="post" action="/campaigns/process-all" style="display:inline; margin-left:0.5rem;">
+      <button class="btn secondary" type="submit">⚙️ Process all {{ unprocessed }} waiting</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if campaigns %}
+<div class="card">
+  <table style="width:100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
+        <th style="padding:8px">Name</th>
+        <th style="padding:8px">Area</th>
+        <th style="padding:8px">Status</th>
+        <th style="padding:8px" title="Businesses discovered under this campaign">Discovered</th>
+        <th style="padding:8px">Scored</th>
+        <th style="padding:8px">A + B</th>
+        <th style="padding:8px">Created</th>
+        <th style="padding:8px"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in campaigns %}
+      <tr style="border-bottom: 1px solid var(--border);">
+        <td style="padding:8px"><strong>{{ c.name }}</strong></td>
+        <td style="padding:8px">{{ c.area }}</td>
+        <td style="padding:8px">
+          {% if c.status == 'completed' %}<span class="badge badge-class-a">Completed</span>
+          {% elif c.status == 'discovered' %}<span class="badge badge-class-b">Discovered</span>
+          {% elif c.status == 'running' %}<span class="badge badge-class-b">Running</span>
+          {% elif c.status == 'discovering' %}<span class="badge badge-class-c">Discovering</span>
+          {% elif c.status == 'deleted' %}<span class="badge badge-class-d">Deleted</span>
+          {% else %}<span class="badge badge-class-d">{{ c.status }}</span>{% endif %}
+        </td>
+        <td style="padding:8px">{{ c.discovered }}</td>
+        <td style="padding:8px">{{ c.scored }}</td>
+        <td style="padding:8px">{{ c.class_a_b }}</td>
+        <td style="padding:8px" class="muted">{{ c.created_at.strftime("%b %d, %H:%M") }}</td>
+        <td style="padding:8px">
+          <a class="btn" href="/opportunities?campaign={{ c.id }}" style="padding:4px 10px; font-size:12px;">View leads</a>
+          <form method="post" action="/campaigns/{{ c.id }}/delete" style="display:inline;"
+                onsubmit="return confirm('Delete this campaign?');">
+            <button class="btn secondary" type="submit" style="padding:4px 8px; font-size:12px;">🗑</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card" style="text-align:center; padding:2rem;">
+  <h2 style="margin-top:0;">No campaigns yet</h2>
+  <p class="muted">Start your first one in Campaign Studio.</p>
+  <p><a class="btn" href="/campaigns/new">🔍 Start a campaign</a></p>
+</div>
+{% endif %}
+{% endblock %}
