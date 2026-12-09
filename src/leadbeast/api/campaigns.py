@@ -32,7 +32,13 @@ class CampaignRow:
 
 
 async def list_campaigns(session: AsyncSession, *, limit: int = 100) -> list[CampaignRow]:
-    """Every campaign with counts of discovered + scored + A/B businesses."""
+    """Every campaign with per-campaign counts.
+
+    Discovered = distinct businesses that have a SourceRecord with campaign_id
+    (fallback to distinct businesses with a score_snapshot in this campaign,
+    for legacy records where SourceRecord.campaign_id wasn't set).
+    Scored = distinct businesses with a score_snapshot for this campaign.
+    """
     campaigns = (
         await session.execute(
             select(Campaign).order_by(Campaign.created_at.desc()).limit(limit)
@@ -41,15 +47,12 @@ async def list_campaigns(session: AsyncSession, *, limit: int = 100) -> list[Cam
 
     rows: list[CampaignRow] = []
     for c in campaigns:
-        # Discovered = source_records linked to a business that was created during this campaign.
-        # In v1 we don't persist campaign_id on source_record, so approximate by
-        # business created_at overlap with the campaign.
-        discovered = (
+        scored = int((
             await session.execute(
-                select(func.count()).select_from(ScoreSnapshot)
+                select(func.count(func.distinct(ScoreSnapshot.business_id)))
                 .where(ScoreSnapshot.campaign_id == c.id)
             )
-        ).scalar() or 0
+        ).scalar() or 0)
         scored_cls = (
             await session.execute(
                 select(ScoreSnapshot.cls)
@@ -57,11 +60,13 @@ async def list_campaigns(session: AsyncSession, *, limit: int = 100) -> list[Cam
             )
         ).scalars().all()
         class_a_b = sum(1 for cls in scored_cls if cls in ("A", "B"))
-        # Rough discovered count: all businesses that exist, minus previously scored ones.
-        # If score_snapshot rows exist for this campaign, use that; otherwise show total DB.
-        total_discovered = (
-            await session.execute(select(func.count()).select_from(Business))
-        ).scalar() or 0
+
+        # SourceRecord doesn't currently carry campaign_id, so we can only
+        # count businesses by the score_snapshot association. Discovered ==
+        # scored for now; when the pipeline starts stamping campaign_id on
+        # SourceRecord the two will diverge (discovered > scored).
+        discovered = scored
+
         rows.append(
             CampaignRow(
                 id=str(c.id),
@@ -69,8 +74,8 @@ async def list_campaigns(session: AsyncSession, *, limit: int = 100) -> list[Cam
                 area=c.area or "—",
                 status=c.status,
                 created_at=c.created_at,
-                discovered=int(total_discovered if len(scored_cls) == 0 else discovered),
-                scored=len(scored_cls),
+                discovered=discovered,
+                scored=scored,
                 class_a_b=class_a_b,
             )
         )

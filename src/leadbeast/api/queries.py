@@ -34,8 +34,17 @@ class OpportunityRow:
     status: str
 
 
-async def opportunity_rows(session: AsyncSession, *, limit: int = 100) -> list[OpportunityRow]:
-    """Latest score_snapshot per business, sorted by total DESC."""
+async def opportunity_rows(
+    session: AsyncSession, *,
+    limit: int = 100,
+    campaign_id: UUID | None = None,
+    cls_filter: str | None = None,
+    gap_filter: str | None = None,
+) -> list[OpportunityRow]:
+    """Latest score_snapshot per business, sorted by total DESC.
+
+    Optional filters: campaign_id, cls (A/B/C/D/review), gap (substring).
+    """
     subq = (
         select(
             ScoreSnapshot.business_id,
@@ -52,9 +61,16 @@ async def opportunity_rows(session: AsyncSession, *, limit: int = 100) -> list[O
         .order_by(ScoreSnapshot.total.desc())
         .limit(limit)
     )
+    if campaign_id is not None:
+        stmt = stmt.where(ScoreSnapshot.campaign_id == campaign_id)
+    if cls_filter:
+        stmt = stmt.where(ScoreSnapshot.cls == cls_filter)
+
     rows: list[OpportunityRow] = []
     for snap, biz in (await session.execute(stmt)).all():
         gap_summary = ", ".join(snap.gap_types or []) or "—"
+        if gap_filter and gap_filter.lower() not in gap_summary.lower():
+            continue
         rows.append(
             OpportunityRow(
                 business_id=biz.id,
@@ -70,22 +86,37 @@ async def opportunity_rows(session: AsyncSession, *, limit: int = 100) -> list[O
     return rows
 
 
-async def opportunity_stats(session: AsyncSession) -> dict[str, int]:
-    """Headline numbers for the Opportunities page stat cards."""
-    total_biz = (await session.execute(select(func.count()).select_from(Business))).scalar() or 0
-    scored = (await session.execute(select(func.count(func.distinct(ScoreSnapshot.business_id))))).scalar() or 0
-    # Latest snapshot per business, then count A + B
-    cls_subq = (
-        select(
-            ScoreSnapshot.business_id,
-            func.max(ScoreSnapshot.created_at).label("latest_at"),
-        ).group_by(ScoreSnapshot.business_id).subquery()
-    )
-    top = (await session.execute(
-        select(ScoreSnapshot.cls)
-        .join(cls_subq, (ScoreSnapshot.business_id == cls_subq.c.business_id)
-                       & (ScoreSnapshot.created_at == cls_subq.c.latest_at))
-    )).scalars().all()
+async def opportunity_stats(
+    session: AsyncSession, *,
+    campaign_id: UUID | None = None,
+) -> dict[str, int]:
+    """Headline numbers — optionally scoped to one campaign."""
+    if campaign_id is None:
+        total_biz = (await session.execute(select(func.count()).select_from(Business))).scalar() or 0
+        scored = (await session.execute(
+            select(func.count(func.distinct(ScoreSnapshot.business_id)))
+        )).scalar() or 0
+        cls_subq = (
+            select(
+                ScoreSnapshot.business_id,
+                func.max(ScoreSnapshot.created_at).label("latest_at"),
+            ).group_by(ScoreSnapshot.business_id).subquery()
+        )
+        top = (await session.execute(
+            select(ScoreSnapshot.cls)
+            .join(cls_subq, (ScoreSnapshot.business_id == cls_subq.c.business_id)
+                           & (ScoreSnapshot.created_at == cls_subq.c.latest_at))
+        )).scalars().all()
+    else:
+        total_biz = (await session.execute(
+            select(func.count(func.distinct(ScoreSnapshot.business_id)))
+            .where(ScoreSnapshot.campaign_id == campaign_id)
+        )).scalar() or 0
+        scored = total_biz
+        top = (await session.execute(
+            select(ScoreSnapshot.cls).where(ScoreSnapshot.campaign_id == campaign_id)
+        )).scalars().all()
+
     classA = sum(1 for c in top if c == "A")
     classB = sum(1 for c in top if c == "B")
     return {

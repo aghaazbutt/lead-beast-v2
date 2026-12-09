@@ -74,20 +74,57 @@ async def home(request: Request) -> HTMLResponse:
 
 
 @app.get("/opportunities", response_class=HTMLResponse)
-async def opportunities(request: Request) -> HTMLResponse:
+async def opportunities(
+    request: Request,
+    campaign: str | None = None,
+    cls: str | None = None,
+    gap: str | None = None,
+) -> HTMLResponse:
+    from sqlalchemy import select as _select
     from leadbeast.api.campaigns import unprocessed_count
+    from leadbeast.core.models import Campaign as _Campaign
+    campaign_uuid: UUID | None = None
+    if campaign:
+        try:
+            campaign_uuid = UUID(campaign)
+        except ValueError:
+            campaign_uuid = None
+    campaign_name = None
+    campaigns_for_dropdown: list[dict] = []
     try:
         async with session_scope() as s:
-            rows = await opportunity_rows(s, limit=100)
-            stats = await opportunity_stats(s)
+            rows = await opportunity_rows(
+                s, limit=100, campaign_id=campaign_uuid,
+                cls_filter=cls, gap_filter=gap,
+            )
+            stats = await opportunity_stats(s, campaign_id=campaign_uuid)
             unprocessed = await unprocessed_count(s)
+            # Dropdown options
+            camps = (await s.execute(
+                _select(_Campaign).where(_Campaign.status != "deleted")
+                .order_by(_Campaign.created_at.desc()).limit(50)
+            )).scalars().all()
+            campaigns_for_dropdown = [
+                {"id": str(c.id), "name": c.name, "area": c.area} for c in camps
+            ]
+            if campaign_uuid is not None:
+                c = await s.get(_Campaign, campaign_uuid)
+                if c is not None:
+                    campaign_name = c.name
     except Exception as e:
         logger.warning("opportunities.db_error", error=str(e))
         rows, stats, unprocessed = [], {"businesses": 0, "scored": 0, "class_a_b": 0}, 0
     return templates.TemplateResponse(
         request,
         "opportunities.html",
-        {"rows": rows, "stats": stats, "unprocessed": unprocessed},
+        {
+            "rows": rows, "stats": stats, "unprocessed": unprocessed,
+            "campaigns_for_dropdown": campaigns_for_dropdown,
+            "active_campaign_id": campaign or "",
+            "active_campaign_name": campaign_name,
+            "active_cls": cls or "",
+            "active_gap": gap or "",
+        },
     )
 
 
