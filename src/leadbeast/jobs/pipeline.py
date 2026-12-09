@@ -35,12 +35,15 @@ from leadbeast.core.models import (
 from leadbeast.detectors.agency.email_capture import EmailCapturePresent
 from leadbeast.detectors.agency.ssl_present import SSLPresent
 from leadbeast.detectors.base import DetectorContext
+from leadbeast.detectors.help_seeking import HelpSeeking
+from leadbeast.detectors.hiring_pressure import HiringPressure
 from leadbeast.detectors.listing_claimed import ListingClaimed
 from leadbeast.detectors.marketing_stack import MarketingStack
 from leadbeast.detectors.operating_style import OperatingStyleDetector
 from leadbeast.detectors.schema_presence import SchemaPresence
 from leadbeast.detectors.size_estimate import SizeEstimate
 from leadbeast.detectors.social_links import SocialLinks
+from leadbeast.detectors.trend_review_pace import TrendReviewPace
 from leadbeast.detectors.vitality import VitalityDetector
 from leadbeast.detectors.website_presence import WebsitePresence
 from leadbeast.detectors.website_quality import WebsiteQuality
@@ -308,7 +311,12 @@ _DETECTORS = [
     EmailCapturePresent(),
     SSLPresent(),
     SocialLinks(),
+    HelpSeeking(),
+    HiringPressure(),
 ]
+
+# Detectors that need the DB session to read historical evidence (ledger-backed).
+_DB_DETECTORS = [TrendReviewPace()]
 
 
 async def detect_signals(session: AsyncSession, *, business_id: UUID) -> int:
@@ -336,8 +344,19 @@ async def detect_signals(session: AsyncSession, *, business_id: UUID) -> int:
         return_exceptions=True,
     )
 
+    # DB-session detectors run sequentially after the HTTP ones so their
+    # history query sees the fresh evidence rows the pipeline just added.
+    db_results = []
+    for d in _DB_DETECTORS:
+        try:
+            db_results.append(await d.run_with_session(ctx, session))  # type: ignore[attr-defined]
+        except Exception as e:
+            db_results.append(e)
+    all_detectors = list(_DETECTORS) + list(_DB_DETECTORS)
+    all_results = list(results) + db_results
+
     total_events = 0
-    for d, r in zip(_DETECTORS, results, strict=False):
+    for d, r in zip(all_detectors, all_results, strict=False):
         if isinstance(r, Exception):
             session.add(
                 DetectorRun(

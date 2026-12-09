@@ -362,6 +362,26 @@ class Outcome(Base):
     at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
 
 
+class CallLog(Base):
+    """One row per manual call the operator makes from the dialer board.
+
+    LeadBeast does not dial — the operator calls from their own phone. This
+    log captures what happened so the next call picks up where the last left off.
+    """
+    __tablename__ = "call_log"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_id)
+    business_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("business.id"))
+    contact_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("contact.id"), nullable=True)
+    draft_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("outreach_draft.id"), nullable=True)
+    user_id: Mapped[str] = mapped_column(String(100), default="web_user")
+    # connected | voicemail | no_answer | wrong_number | not_interested | interested | followup | do_not_contact
+    outcome: Mapped[str] = mapped_column(String(32))
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_sec: Mapped[int] = mapped_column(Integer, default=0)
+    called_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
+
+
 class CrmSync(Base):
     __tablename__ = "crm_sync"
 

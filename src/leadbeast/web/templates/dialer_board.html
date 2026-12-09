@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Dialer board — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Dialer board</h1>
+  <p class="subtitle">
+    Your call worklist. LeadBeast doesn't dial — you call from your phone. This board shows
+    who to call, the script, the context, and logs what happened so the next call picks up.
+  </p>
+</div>
+
+<div class="stat-row">
+  <div class="stat-card"><label>On the board</label><span class="stat-value">{{ rows|length }}</span></div>
+  <div class="stat-card"><label>Calls today</label><span class="stat-value">{{ counts.calls_today or 0 }}</span></div>
+  <div class="stat-card"><label>Total logged</label><span class="stat-value">{{ counts.total_calls or 0 }}</span></div>
+  <div class="stat-card"><label>Interested</label><span class="stat-value" style="color:#0F6E4F;">{{ counts.interested or 0 }}</span></div>
+</div>
+
+{% if rows %}
+<div style="display:grid; grid-template-columns: 1fr 1.5fr; gap:1rem;">
+  <!-- Queue list -->
+  <div class="card" style="max-height:700px; overflow-y:auto;">
+    <h2 style="margin-top:0;">Queue</h2>
+    {% for r in rows %}
+    <div class="dialer-row" data-idx="{{ loop.index0 }}"
+         style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; cursor:pointer;"
+         onclick="selectRow({{ loop.index0 }})">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>{{ r.business_name }}</strong>
+        <span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span>
+      </div>
+      <div class="muted" style="font-size:0.85rem; margin-top:2px;">
+        {{ r.trade or "—" }} · {{ "%.0f"|format(r.total) }}/100
+      </div>
+      <div style="margin-top:4px; font-size:0.9rem;">
+        {% if r.phone %}📞 <a href="tel:{{ r.phone }}" onclick="event.stopPropagation()">{{ r.phone }}</a>{% else %}<span class="muted">no phone</span>{% endif %}
+        {% if r.contact_name %}<br><small>→ {{ r.contact_name }}{% if r.contact_role %} · {{ r.contact_role }}{% endif %}</small>{% endif %}
+      </div>
+      {% if r.last_call_outcome %}
+      <div style="margin-top:4px; font-size:0.78rem;">
+        last: <strong>{{ r.last_call_outcome }}</strong>
+        <span class="muted">({{ r.call_count }} call{{ 's' if r.call_count != 1 else '' }})</span>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- Detail / script / log form -->
+  <div class="card" id="dialer-detail" style="min-height: 500px;">
+    <div id="empty" style="text-align:center; padding:3rem 1rem;">
+      <p class="muted">← Pick a business from the queue.</p>
+    </div>
+
+    {% for r in rows %}
+    <div class="dialer-panel" id="panel-{{ loop.index0 }}" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0;">
+          <a href="/business/{{ r.business_id }}">{{ r.business_name }}</a>
+          <span class="badge badge-class-{{ r.cls.lower() }}" style="font-size:0.75rem; vertical-align:middle;">{{ r.cls }}</span>
+        </h2>
+        <div style="font-family:'Space Grotesk'; font-size:1.5rem; color:var(--primary); font-weight:600;">
+          {{ "%.0f"|format(r.total) }}
+          <span class="muted" style="font-size:0.7rem;">/100</span>
+        </div>
+      </div>
+      <p class="muted" style="margin:0.25rem 0;">{{ r.trade or "—" }}</p>
+
+      <h3 style="margin-top:1.25rem;">📞 Dial</h3>
+      <div style="font-size:1.4rem; font-family:'Space Grotesk';">
+        {% if r.phone %}
+        <a href="tel:{{ r.phone }}" style="color:var(--primary); text-decoration:none;">{{ r.phone }}</a>
+        {% else %}<span class="muted" style="font-size:1rem;">No phone on file — open Business 360 to find one.</span>{% endif %}
+      </div>
+      {% if r.contact_name %}
+      <p style="margin:0.5rem 0;"><strong>Ask for:</strong> {{ r.contact_name }}{% if r.contact_role %} ({{ r.contact_role }}){% endif %}</p>
+      {% endif %}
+
+      {% if r.draft_body %}
+      <h3 style="margin-top:1.25rem;">Script
+        <small class="muted" style="font-weight:400; font-size:0.78rem;">approved draft · use as a starting point</small>
+      </h3>
+      <div style="background:#F5F0E0; padding:12px; border-radius:6px; font-size:0.95rem; line-height:1.5; white-space:pre-wrap; max-height:220px; overflow-y:auto;">{{ r.draft_body }}</div>
+      {% else %}
+      <p class="muted" style="margin-top:1rem;">No draft yet — go to Business 360 and tap "Generate a draft now".</p>
+      {% endif %}
+
+      <h3 style="margin-top:1.25rem;">Log the call</h3>
+      <form method="post" action="/dialer/{{ r.business_id }}/log">
+        <div style="display:grid; grid-template-columns: 1fr 100px; gap:8px;">
+          <select name="outcome" required style="padding:10px; border:1px solid var(--border); border-radius:6px;">
+            <option value="connected">Connected — had a conversation</option>
+            <option value="voicemail">Left a voicemail</option>
+            <option value="no_answer">No answer</option>
+            <option value="wrong_number">Wrong number</option>
+            <option value="interested">Interested — follow up</option>
+            <option value="not_interested">Not interested</option>
+            <option value="followup">Call back later</option>
+            <option value="do_not_contact">Do not contact — add to suppress list</option>
+          </select>
+          <input type="number" name="duration_sec" placeholder="seconds" min="0" style="padding:10px; border:1px solid var(--border); border-radius:6px;">
+        </div>
+        <textarea name="notes" rows="3" placeholder="What did they say? Any objections?"
+                  style="width:100%; margin-top:8px; padding:10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;"></textarea>
+        <div style="margin-top:8px;">
+          <button class="btn" type="submit" style="font-size:14px; padding:10px 18px;">✅ Log call</button>
+          <a class="btn secondary" href="/business/{{ r.business_id }}" style="margin-left:0.5rem;">Open 360</a>
+        </div>
+      </form>
+
+      {% if r.last_call_outcome %}
+      <p class="muted" style="margin-top:1rem; font-size:0.85rem;">
+        Last contact: <strong>{{ r.last_call_outcome }}</strong>
+        {% if r.last_called_at %} at {{ r.last_called_at.strftime("%b %d %H:%M") }}{% endif %}
+        · {{ r.call_count }} total call{{ 's' if r.call_count != 1 else '' }}
+      </p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+  function selectRow(i) {
+    document.getElementById('empty').style.display = 'none';
+    document.querySelectorAll('.dialer-panel').forEach(p => p.style.display = 'none');
+    document.getElementById('panel-' + i).style.display = 'block';
+    document.querySelectorAll('.dialer-row').forEach((el, j) => {
+      el.style.borderColor = (j === i) ? 'var(--primary)' : 'var(--border)';
+      el.style.background = (j === i) ? '#F0EDE3' : 'var(--surface)';
+    });
+  }
+  // Auto-select the top row
+  if (document.querySelector('.dialer-row')) selectRow(0);
+</script>
+
+{% else %}
+<div class="card" style="text-align:center; padding:2rem;">
+  <h2 style="margin-top:0;">The queue is empty</h2>
+  <p class="muted">
+    Businesses appear here once they have a phone number and a score of Class A, B, or review.
+  </p>
+  <p><a class="btn" href="/opportunities">Open Opportunities</a></p>
+</div>
+{% endif %}
+{% endblock %}

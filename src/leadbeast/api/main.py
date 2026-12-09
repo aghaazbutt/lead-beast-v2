@@ -782,6 +782,43 @@ async def sources(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(request, "sources_cost_accuracy.html", {})
 
 
+@app.get("/dialer", response_class=HTMLResponse)
+async def dialer_page(request: Request) -> HTMLResponse:
+    from leadbeast.api.dialer import dialer_counts, dialer_queue
+    try:
+        async with session_scope() as s:
+            rows = await dialer_queue(s)
+            counts = await dialer_counts(s)
+    except Exception as e:
+        logger.warning("dialer.list_error", error=str(e))
+        rows, counts = [], {}
+    return templates.TemplateResponse(
+        request, "dialer_board.html",
+        {"rows": rows, "counts": counts},
+    )
+
+
+@app.post("/dialer/{business_id}/log", response_class=HTMLResponse)
+async def dialer_log_call(
+    request: Request, business_id: str,
+    outcome: str = Form(...),
+    notes: str = Form(""),
+    duration_sec: int = Form(0),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.api.dialer import log_call
+    try:
+        async with session_scope() as s:
+            await log_call(
+                s, business_id=UUID(business_id),
+                outcome=outcome, notes=notes, duration_sec=duration_sec,
+            )
+    except Exception as e:
+        logger.warning("dialer.log_error", error=str(e))
+        return HTMLResponse(f"Error: {e}", status_code=500)
+    return RedirectResponse("/dialer", status_code=303)  # type: ignore[return-value]
+
+
 @app.get("/research", response_class=HTMLResponse)
 async def research(request: Request, status: str = "pending") -> HTMLResponse:
     from leadbeast.research.tasks import list_tasks, task_counts
