@@ -335,25 +335,26 @@ async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
                     _select(_Snap).order_by(_Snap.total.desc()).limit(1)
                 )).scalar_one_or_none()
                 if snap is None:
-                    # No scored row — pick the most recent business
                     biz = (await s.execute(
                         _select(_Business).order_by(_Business.created_at.desc()).limit(1)
                     )).scalar_one_or_none()
                     if biz is None:
-                        return HTMLResponse("No businesses discovered yet.", status_code=404)
+                        return templates.TemplateResponse(
+                            request, "business_360.html",
+                            {"business_id": "none", "empty_reason": "no_businesses"},
+                            status_code=200,
+                        )
                     return RedirectResponse(f"/business/{biz.id}", status_code=303)  # type: ignore[return-value]
                 return RedirectResponse(f"/business/{snap.business_id}", status_code=303)  # type: ignore[return-value]
         except Exception as e:
             logger.warning("business_latest.error", error=str(e))
-            return HTMLResponse("Could not resolve 'latest'.", status_code=500)
 
     try:
         biz_uuid = UUID(business_id)
     except ValueError:
-        return HTMLResponse(
-            f"<p>Not a valid business id: <code>{business_id}</code>. "
-            f'Try <a href="/opportunities">/opportunities</a> or '
-            f'<a href="/business/latest">/business/latest</a>.</p>',
+        return templates.TemplateResponse(
+            request, "business_360.html",
+            {"business_id": business_id, "empty_reason": "bad_id"},
             status_code=400,
         )
 

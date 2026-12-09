@@ -51,8 +51,29 @@
 {% else %}
 <div class="page-header">
   <a href="/opportunities" class="muted">&larr; Back to Opportunities</a>
-  <h1>Business not found</h1>
+  <h1>
+    {% if empty_reason == 'no_businesses' %}No businesses yet
+    {% elif empty_reason == 'bad_id' %}Not a valid business
+    {% else %}Business not found{% endif %}
+  </h1>
+  {% if empty_reason != 'no_businesses' %}
   <p class="subtitle">ID <code>{{ business_id }}</code></p>
+  {% endif %}
+</div>
+<div class="card" style="text-align:center; padding:3rem 1rem;">
+  {% if empty_reason == 'no_businesses' %}
+    <h2 class="mt-0">Nothing in the database yet</h2>
+    <p class="muted">Run a campaign to discover real businesses, then come back here to see the Business 360 view.</p>
+    <p class="mt-md">
+      <a class="btn" href="/campaigns/new">🔍 Start a campaign</a>
+      <a class="btn secondary" href="/map" style="margin-left:0.5rem;">Open the map</a>
+    </p>
+  {% elif empty_reason == 'bad_id' %}
+    <p class="muted">Try <a href="/opportunities">Opportunities</a> or <a href="/business/latest">/business/latest</a>.</p>
+  {% else %}
+    <p class="muted">That business id doesn't match anything in the database.</p>
+    <p class="mt-md"><a class="btn secondary" href="/opportunities">Back to Opportunities</a></p>
+  {% endif %}
 </div>
 {% endif %}
 
