@@ -749,14 +749,47 @@ async def map_businesses(
 
 @app.get("/geocode")
 async def geocode_endpoint(q: str) -> JSONResponse:
-    """Legacy single-result geocode — kept for backwards compat."""
+    """Address-string geocode — Google Places first, Nominatim fallback.
+
+    Google resolves international addresses (e.g. 'Gulberg 3, Lahore') that
+    Nominatim struggles with. The autocomplete UI uses /places/autocomplete
+    directly, but older callers (map's Find button, campaign discover) still
+    hit /geocode, so we route through Places here too.
+    """
+    import httpx
+    settings = get_settings()
+    key = settings.google_places_api_key.get_secret_value() if hasattr(settings, "google_places_api_key") else ""
+    if key and len(q) >= 2:
+        try:
+            async with httpx.AsyncClient(timeout=6.0) as client:
+                r = await client.get(
+                    "https://maps.googleapis.com/maps/api/geocode/json",
+                    params={"address": q, "key": key},
+                )
+                data = r.json()
+                results = data.get("results") or []
+                if results:
+                    top = results[0]
+                    loc = (top.get("geometry") or {}).get("location") or {}
+                    if loc:
+                        return JSONResponse({
+                            "found": True,
+                            "lat": loc["lat"], "lng": loc["lng"],
+                            "label": top.get("formatted_address", q),
+                            "confidence": "high",
+                            "source": "google",
+                        })
+        except Exception as e:
+            logger.warning("geocode.google_failed", error=str(e))
+
+    # Nominatim fallback
     from leadbeast.geo.geocoder import geocode
     g = await geocode(q)
     if g is None:
         return JSONResponse({"found": False})
     return JSONResponse({
         "found": True, "lat": g.lat, "lng": g.lng,
-        "label": g.label, "confidence": g.confidence,
+        "label": g.label, "confidence": g.confidence, "source": "osm",
     })
 
 

@@ -1,10 +1,11 @@
 id: visibility_gap
 name: Visibility Gap (default)
-version: "1.0.0"
+version: "1.1.0"
 description: >
   Default ICP pack — busy but invisible 1-25 person businesses that do good work
-  but struggle to be found. Need = visibility gap. Ability-to-pay = vitality.
-  Industry is a filter, not the definition.
+  but struggle to be found or convert. Need = combined visibility + conversion
+  gap. Picks up gaps on the website (schema, SSL, mobile, email capture),
+  on social presence, and on the agency-readiness signals we scan for free.
 tags: [default, visibility, small_business, us]
 
 weights:
@@ -31,18 +32,49 @@ need:
     polarity: contradicts
     value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
   - signal: map_pack_rank
-    weight: 2.0
+    weight: 1.0
     polarity: contradicts
     value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
   - signal: organic_rank
+    weight: 1.0
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
+  - signal: geo_visibility
+    weight: 1.0
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
+
+  - signal: https
+    weight: 1.5
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
+  - signal: mobile_friendly
     weight: 2.0
     polarity: contradicts
     value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
   - signal: schema_presence
-    weight: 1.0
+    weight: 2.0
     polarity: contradicts
     value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.6, unknown: 0.0}
-  - signal: geo_visibility
+
+  - signal: email_capture_present
+    weight: 2.0
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
+  - signal: chatbot_present
+    weight: 1.0
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.3, unknown: 0.0}
+  - signal: booking_or_call_capture
+    weight: 1.5
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
+
+  - signal: social_presence
+    weight: 2.0
+    polarity: contradicts
+    value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
+  - signal: analytics_tracking_present
     weight: 1.0
     polarity: contradicts
     value_map: {observed_yes: 0.0, observed_no: 1.0, not_detected: 0.5, unknown: 0.0}
@@ -51,31 +83,47 @@ ability:
   - signal: review_velocity
     weight: 2.0
     polarity: supports
-    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.2, unknown: 0.0}
+    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.3, unknown: 0.0}
   - signal: open_status
     weight: 2.0
     polarity: supports
-    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
-  - signal: licence_active
+    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.4, unknown: 0.3}
+  - signal: recent_activity
     weight: 2.0
     polarity: supports
     value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.3, unknown: 0.0}
+  - signal: licence_active
+    weight: 1.0
+    polarity: supports
+    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.4, unknown: 0.3}
   - signal: size_band
     weight: 1.0
     polarity: supports
-    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.3, unknown: 0.0}
+    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.4, unknown: 0.3}
 
 timing:
+  - signal: urgent_help_post
+    weight: 3.0
+    polarity: supports
+    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
+  - signal: help_seeking
+    weight: 2.0
+    polarity: supports
+    value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
   - signal: hiring_post
     weight: 2.0
     polarity: supports
     value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
-  - signal: owner_change
+  - signal: hiring_pressure
     weight: 2.0
     polarity: supports
     value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
-  - signal: urgent_help_post
-    weight: 3.0
+  - signal: trend_review_pace
+    weight: 1.0
+    polarity: supports
+    value_map: {observed_yes: 0.6, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
+  - signal: owner_change
+    weight: 1.0
     polarity: supports
     value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.0, unknown: 0.0}
   - signal: new_location
@@ -93,7 +141,6 @@ reach:
     polarity: supports
     value_map: {observed_yes: 1.0, observed_no: 0.0, not_detected: 0.2, unknown: 0.0}
 
-# §30 — 14 agency readiness signals to surface per lead in this pack
 agency_signals_enabled:
   - social_activity_gap
   - ads_account_status
@@ -108,4 +155,3 @@ agency_signals_enabled:
   - ssl_present
   - mobile_friendly
   - ecommerce_ready
-  # backlink_strength requires paid connector — off by default
