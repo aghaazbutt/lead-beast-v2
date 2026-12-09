@@ -1,16 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Business 360 — LeadBeast{% endblock %}
+{% block title %}{{ business.canonical_name if business else "Business 360" }} — LeadBeast{% endblock %}
 {% block content %}
 <div class="page-header">
   <a href="/opportunities" class="muted">&larr; Back to Opportunities</a>
   {% if business %}
-    <h1>{{ business.canonical_name }}</h1>
-    <p class="subtitle">
-      {% if business.trade %}{{ business.trade }}{% endif %}
-      {% if business.address and business.address.city %} · {{ business.address.city }}{% if business.address.state %}, {{ business.address.state }}{% endif %}{% endif %}
-      {% if business.size_band %} · {{ business.size_band }}{% endif %}
-      {% if business.operating_style %} · {{ business.operating_style }}{% endif %}
-    </p>
+    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+      <div>
+        <h1 style="margin: 4px 0;">
+          {{ business.canonical_name }}
+          {% if snapshot %}
+          <span class="badge badge-class-{{ snapshot.cls.lower() }}" style="margin-left: 8px; font-size: 0.85rem; vertical-align: middle;">
+            Class {{ snapshot.cls }}
+          </span>
+          {% endif %}
+        </h1>
+        <p class="subtitle">
+          {% if business.trade %}{{ business.trade }}{% endif %}
+          {% if business.address and business.address.city %} · {{ business.address.city }}{% if business.address.state %}, {{ business.address.state }}{% endif %}{% endif %}
+          {% if business.size_band and business.size_band != 'unknown' %} · {{ business.size_band|replace('_', ' ') }} people{% endif %}
+          {% if operating_style %} · {{ operating_style|replace('_', '-') }}{% endif %}
+        </p>
+      </div>
+      {% if snapshot %}
+      <div style="text-align: right;">
+        <div style="font-family: 'Space Grotesk'; font-size: 2.5rem; font-weight: 600; color: var(--primary); line-height: 1;">{{ "%.0f"|format(snapshot.total) }}</div>
+        <div class="muted" style="font-size: 0.85rem;">
+          of 100 · confidence <strong>{{ snapshot.confidence }}</strong>
+        </div>
+      </div>
+      {% endif %}
+    </div>
   {% else %}
     <h1>Business not found</h1>
     <p class="subtitle">ID <code>{{ business_id }}</code></p>
@@ -21,9 +40,8 @@
 <div class="card" style="text-align:center; padding:2rem; background:#FFF8E7; border-color:#E8D29F;">
   <h2 style="margin-top:0;">This business hasn't been processed yet</h2>
   <p class="muted">
-    We know this business exists (discovered from OpenStreetMap or Google Places), but the detectors
-    haven't run yet. Processing runs ~25 detectors — website quality, SSL, schema, social links,
-    marketing stack, listing claim, operating style — and produces a score + audit.
+    Processing runs ~25 detectors — website quality, SSL, schema, social links, marketing stack,
+    listing claim, operating style, agency readiness signals — and produces a score + audit.
   </p>
   <form method="post" action="/business/{{ business_id }}/process" style="display:inline-block;">
     <button class="btn" type="submit" style="font-size:16px; padding:12px 24px;">
@@ -34,55 +52,247 @@
 {% endif %}
 
 {% if snapshot %}
+<!-- Two-column: main + right rail -->
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+
+<!-- LEFT COLUMN -->
+<div>
+
+<!-- Score breakdown -->
 <div class="stat-row">
-  <div class="stat-card"><label>Score</label><span class="stat-value">{{ "%.1f"|format(snapshot.total) }}</span></div>
-  <div class="stat-card"><label>Class</label><span class="stat-value">
-    <span class="badge badge-class-{{ snapshot.cls.lower() }}">{{ snapshot.cls }}</span></span></div>
-  <div class="stat-card"><label>Confidence</label><span class="stat-value">{{ snapshot.confidence }}</span></div>
-  <div class="stat-card"><label>Need</label><span class="stat-value">{{ "%.1f"|format(snapshot.need) }}</span></div>
-  <div class="stat-card"><label>Ability</label><span class="stat-value">{{ "%.1f"|format(snapshot.ability) }}</span></div>
-  <div class="stat-card"><label>Timing</label><span class="stat-value">{{ "%.1f"|format(snapshot.timing) }}</span></div>
-  <div class="stat-card"><label>Reach</label><span class="stat-value">{{ "%.1f"|format(snapshot.reach) }}</span></div>
+  <div class="stat-card"><label>Need</label><span class="stat-value">{{ "%.0f"|format(snapshot.need) }} / 40</span></div>
+  <div class="stat-card"><label>Ability</label><span class="stat-value">{{ "%.0f"|format(snapshot.ability) }} / 30</span></div>
+  <div class="stat-card"><label>Timing</label><span class="stat-value">{{ "%.0f"|format(snapshot.timing) }} / 10</span></div>
+  <div class="stat-card"><label>Reach</label><span class="stat-value">{{ "%.0f"|format(snapshot.reach) }} / 20</span></div>
 </div>
 
+<!-- Evidence table -->
 <div class="card">
-  <h2>Gate results</h2>
+  <h2>Evidence <small class="muted" style="font-weight: 400;">every claim shows source and age</small></h2>
   <table style="width:100%; border-collapse: collapse;">
-    <thead><tr><th style="padding:6px">Gate</th><th style="padding:6px">Result</th><th style="padding:6px">Value / Threshold</th></tr></thead>
+    <thead>
+      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
+        <th style="padding:6px">Signal</th>
+        <th style="padding:6px">State</th>
+        <th style="padding:6px">Source</th>
+        <th style="padding:6px">Age</th>
+      </tr>
+    </thead>
     <tbody>
-      {% for g in gates %}
-      <tr><td style="padding:6px">{{ g.gate }}</td>
-          <td style="padding:6px">{{ "pass" if g.passed else "fail" }}</td>
-          <td style="padding:6px">{{ g.value }} / {{ g.threshold }}{% if g.reason %} ({{ g.reason }}){% endif %}</td></tr>
+      {% for e in evidence[:24] %}
+      <tr style="border-bottom: 1px solid var(--border);">
+        <td style="padding:6px"><code>{{ e.signal }}</code></td>
+        <td style="padding:6px">
+          {% if e.state == 'observed_yes' %}<span class="badge badge-class-a">Observed</span>
+          {% elif e.state == 'observed_no' %}<span class="badge badge-class-c">Not found</span>
+          {% elif e.state == 'manually_verified' %}<span class="badge badge-class-a">Verified</span>
+          {% elif e.state == 'not_detected' %}<span class="badge badge-class-d">Not detected</span>
+          {% elif e.state == 'inferred' %}<span class="badge badge-class-b">Inferred</span>
+          {% elif e.state == 'conflicting' %}<span class="badge badge-review">Conflicting</span>
+          {% elif e.state == 'stale' %}<span class="badge badge-class-d">Stale</span>
+          {% else %}<span class="badge badge-class-d">{{ e.state }}</span>{% endif %}
+        </td>
+        <td style="padding:6px">
+          {% if e.source_url %}<a href="{{ e.source_url }}" target="_blank">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}
+        </td>
+        <td style="padding:6px" class="muted">{{ e.age_days }}d ago</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if evidence|length > 24 %}
+  <p class="muted" style="margin-top: 0.5rem; text-align: right;">… and {{ evidence|length - 24 }} more</p>
+  {% endif %}
+</div>
+
+<!-- Other agency opportunities (14-tile grid) -->
+{% if agency_tiles %}
+<div class="card">
+  <h2>Other agency opportunities
+    <small class="muted" style="font-weight: 400;">everything else you could sell, checked for this lead</small>
+  </h2>
+  <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem;">
+    {% for t in agency_tiles %}
+    <div style="border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; background: var(--surface);">
+      <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">{{ t.label }}</div>
+      <div style="font-weight: 600; margin-top: 4px;">
+        {% if t.state == 'observed_yes' %}<span style="color: #0F6E4F;">✓ {{ t.value_summary }}</span>
+        {% elif t.state == 'observed_no' %}<span style="color: #B2403A;">gap — {{ t.offer_name }}</span>
+        {% elif t.state == 'not_detected' %}<span style="color: #8A5F17;">not detected</span>
+        {% else %}<span class="muted">{{ t.value_summary }}</span>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- Against three nearby peers -->
+{% if peers %}
+<div class="card">
+  <h2>Against three nearby peers
+    <small class="muted" style="font-weight: 400;">same trade, within 20 km</small>
+  </h2>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;">
+    <div style="border: 2px solid var(--primary); border-radius: 8px; padding: 0.75rem;">
+      <strong>{{ business.canonical_name }}</strong>
+      <div class="muted" style="font-size: 0.85rem; margin-top: 4px;">(this business)</div>
+    </div>
+    {% for p in peers %}
+    <div style="border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem;">
+      <strong>{{ p.name }}</strong>
+      <div class="muted" style="font-size: 0.85rem; margin-top: 4px;">
+        {{ "%.1f"|format(p.distance_km) }} km
+        {% if p.has_website is not none %} · site: {{ "yes" if p.has_website else "no" }}{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- Problems found -->
+{% if problems %}
+<div class="card">
+  <h2>Problems found
+    <small class="muted" style="font-weight: 400;">matched on evidence, not labels</small>
+  </h2>
+  <table style="width: 100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align: left; border-bottom: 1px solid var(--border);">
+        <th style="padding: 6px">Problem</th>
+        <th style="padding: 6px">Area</th>
+        <th style="padding: 6px">Strength</th>
+        <th style="padding: 6px">Evidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in problems %}
+      <tr style="border-bottom: 1px solid var(--border);">
+        <td style="padding: 6px"><strong>{{ p.name }}</strong></td>
+        <td style="padding: 6px">{{ p.area }}</td>
+        <td style="padding: 6px">
+          {% if p.strength == 'Strong' %}<span class="badge badge-class-a">{{ p.strength }}</span>
+          {% elif p.strength == 'Medium' %}<span class="badge badge-class-b">{{ p.strength }}</span>
+          {% else %}<span class="badge badge-class-c">{{ p.strength }}</span>{% endif %}
+        </td>
+        <td style="padding: 6px"><code style="font-size: 0.8rem;">{{ p.evidence_summary }}</code></td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% endif %}
 
-{% if evidence %}
+<!-- Operating style + marketing tools -->
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+  <div class="card">
+    <h3>Operating style</h3>
+    <p style="font-size: 1.1rem; color: var(--primary); font-weight: 600; margin: 4px 0;">
+      {{ (operating_style or "Unknown")|replace("_", "-")|title }}
+    </p>
+    <p class="muted" style="font-size: 0.85rem;">
+      Derived only from non-marketing signals (booking tools, invoicing style, licence type,
+      personal email domain) — never from website quality or marketing presence, per spec.
+    </p>
+  </div>
+  <div class="card">
+    <h3>Marketing tools detected</h3>
+    {% if marketing_tools %}
+    <ul style="margin: 0; padding-left: 1.2rem;">
+      {% for t in marketing_tools %}<li>{{ t }}</li>{% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">None found. No CMS, pixel, booking widget or email platform detected on 3 sources.</p>
+    {% endif %}
+  </div>
+</div>
+
+</div><!-- /left col -->
+
+<!-- RIGHT RAIL -->
+<div>
+
+{% if payback %}
+<div class="card" style="background: #F5F0E0; border-color: #D9C78A;">
+  <h3 style="margin-top: 0;">Is it worth the price?</h3>
+  <div style="font-family: 'Space Grotesk'; font-size: 2rem; font-weight: 600; color: #8A5F17;">
+    {{ "%.1f"|format(payback[0]) }}x to {{ "%.1f"|format(payback[1]) }}x
+  </div>
+  <p class="muted" style="font-size: 0.85rem; margin: 0.5rem 0 0;">
+    of the monthly fee, one extra customer a month. Rule: one extra customer / month
+    must be worth at least 2x the fee. The low end of this range passes.
+  </p>
+</div>
+{% endif %}
+
 <div class="card">
-  <h2>Evidence</h2>
-  <table style="width:100%; border-collapse: collapse;">
-    <thead><tr>
-      <th style="padding:6px; text-align:left">Signal</th>
-      <th style="padding:6px; text-align:left">State</th>
-      <th style="padding:6px; text-align:left">Source</th>
-      <th style="padding:6px; text-align:left">Confidence</th>
-    </tr></thead>
+  <h3 style="margin-top: 0;">Checks before outreach</h3>
+  <table style="width: 100%;">
     <tbody>
-      {% for e in evidence %}
+      {% for c in checks %}
       <tr style="border-bottom: 1px solid var(--border);">
-        <td style="padding:6px"><code>{{ e.signal }}</code></td>
-        <td style="padding:6px">{{ e.state }}</td>
-        <td style="padding:6px">
-          {% if e.source_url %}<a href="{{ e.source_url }}">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}
+        <td style="padding: 6px 2px; font-size: 0.9rem;">{{ c.label }}</td>
+        <td style="padding: 6px 2px; text-align: right;">
+          {% if c.status == 'Pass' or c.status == 'Clear' %}
+            <span style="color: #0F6E4F; font-weight: 600;">{{ c.status }}</span>
+          {% elif c.status == 'Due' %}
+            <span style="color: #8A5F17; font-weight: 600;">{{ c.status }}</span>
+          {% else %}
+            <span style="color: #B2403A; font-weight: 600;">{{ c.status }}</span>
+          {% endif %}
         </td>
-        <td style="padding:6px">{{ e.confidence }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">Recommended move</h3>
+  {% if draft %}
+    <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0 0 8px;">
+      <strong>Channel:</strong> {{ draft.channel }}{% if contacts %} · <strong>To:</strong> {{ contacts[0].email or contacts[0].phone_e164 or "—" }}{% endif %}
+    </p>
+    <form method="post" action="/drafts/{{ draft.id }}/decision">
+      <textarea name="edited_body" rows="10"
+                style="width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-family: inherit; font-size: 13px;">{{ draft.body }}</textarea>
+      <div style="margin-top: 0.5rem; display: flex; gap: 0.5rem;">
+        <button class="btn" type="submit" name="decision" value="approve">✅ Approve & queue</button>
+        <button class="btn secondary" type="submit" name="decision" value="edit">💾 Save edit</button>
+        <button class="btn secondary" type="submit" name="decision" value="reject">❌ Skip</button>
+      </div>
+      <p class="muted" style="font-size: 0.75rem; margin-top: 0.5rem;">
+        Status: <strong>{{ draft.status }}</strong>
+        {% if draft.cited_evidence_ids %} · cites {{ draft.cited_evidence_ids|length }} signal{% if draft.cited_evidence_ids|length != 1 %}s{% endif %}{% endif %}
+      </p>
+    </form>
+  {% else %}
+    <p class="muted">No draft generated yet.
+      <form method="post" action="/business/{{ business_id }}/draft" style="display: inline;">
+        <button class="btn" type="submit" style="padding: 6px 12px; font-size: 13px; margin-top: 8px;">Generate a draft now</button>
+      </form>
+    </p>
+  {% endif %}
+</div>
+
+{% if contacts %}
+<div class="card">
+  <h3 style="margin-top: 0;">Contacts ({{ contacts|length }})</h3>
+  {% for c in contacts %}
+  <div style="padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 0.9rem;">
+    {% if c.name %}<strong>{{ c.name }}</strong>{% if c.role %} · {{ c.role }}{% endif %}<br>{% endif %}
+    {% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a><br>{% endif %}
+    {% if c.phone_e164 %}<a href="tel:{{ c.phone_e164 }}">{{ c.phone_e164 }}</a><br>{% endif %}
+    <small class="muted">{{ c.contact_type }} · confidence {{ "%.0f"|format(c.confidence * 100) }}%</small>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+</div><!-- /right rail -->
+
+</div><!-- /two-col grid -->
+
 {% endif %}
 {% endblock %}

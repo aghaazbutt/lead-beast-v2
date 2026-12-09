@@ -168,10 +168,11 @@ async def campaigns_delete(request: Request, campaign_id: str) -> HTMLResponse:
 
 @app.get("/business/{business_id}", response_class=HTMLResponse)
 async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
+    from leadbeast.api.business_360_query import rich_business_360
     try:
         biz_uuid = UUID(business_id)
         async with session_scope() as s:
-            data = await business_360(s, business_id=biz_uuid)
+            data = await rich_business_360(s, business_id=biz_uuid)
     except Exception as e:
         logger.warning("business360.error", error=str(e))
         data = {}
@@ -180,6 +181,62 @@ async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
         "business_360.html",
         {"business_id": business_id, **data},
     )
+
+
+@app.post("/drafts/{draft_id}/decision", response_class=HTMLResponse)
+async def draft_decision(
+    request: Request, draft_id: str,
+    decision: str = Form(...),
+    edited_body: str = Form(""),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.models import Approval, OutreachDraftModel
+    try:
+        draft_uuid = UUID(draft_id)
+        async with session_scope() as s:
+            draft = await s.get(OutreachDraftModel, draft_uuid)
+            if draft is None:
+                return HTMLResponse("Draft not found", status_code=404)
+            if decision == "approve":
+                draft.status = "approved"
+            elif decision == "reject":
+                draft.status = "rejected"
+            elif decision == "edit" and edited_body:
+                draft.body = edited_body
+                draft.status = "draft"
+            s.add(Approval(
+                draft_id=draft.id,
+                user_id="web_user",
+                decision=decision,
+                edited_body=edited_body if decision == "edit" else None,
+            ))
+            business_id = str(draft.business_id)
+    except Exception as e:
+        logger.warning("draft_decision.error", error=str(e))
+        return HTMLResponse(f"Error: {e}", status_code=500)
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/business/{business_id}/draft", response_class=HTMLResponse)
+async def business_generate_draft(request: Request, business_id: str) -> HTMLResponse:
+    """Generate a draft for a business on demand."""
+    from pathlib import Path
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select
+    from leadbeast.core.models import Campaign
+    from leadbeast.jobs.pipeline import _persist_draft
+    from leadbeast.packs.loader import load_pack
+    try:
+        biz_uuid = UUID(business_id)
+        pack_spec = load_pack(Path("packs/visibility_gap"))
+        async with session_scope() as s:
+            camp = (await s.execute(select(Campaign).limit(1))).scalar_one_or_none()
+            if camp is None:
+                return HTMLResponse("No campaign exists yet", status_code=400)
+            await _persist_draft(s, business_id=biz_uuid, campaign_id=camp.id, pack=pack_spec)
+    except Exception as e:
+        logger.warning("business_draft.error", error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 
 @app.post("/business/{business_id}/process", response_class=HTMLResponse)
