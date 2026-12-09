@@ -453,6 +453,49 @@ async def score_business(
 
 
 # ---------------------------------------------------------- Convenience
+async def discover_only(
+    session: AsyncSession,
+    *,
+    campaign_id: UUID,
+    lat: float,
+    lng: float,
+    radius_km: float,
+    limit: int = 30,
+    categories: list[str] | None = None,
+) -> tuple[int, int, int, list[UUID]]:
+    """Stage 1 only: collect + resolve identities. Returns
+    (source_records, new_businesses, merged, created_business_ids)."""
+    source_records = await collect_from_overpass(
+        session, campaign_id=campaign_id, lat=lat, lng=lng,
+        radius_km=radius_km, limit=limit, categories=categories,
+    )
+    new_biz, merged = await resolve_identities(session)
+    # The newly created businesses are the ones with no score_snapshot yet.
+    unscored = (
+        await session.execute(
+            select(Business.id).outerjoin(ScoreSnapshot, ScoreSnapshot.business_id == Business.id)
+            .where(ScoreSnapshot.id.is_(None))
+        )
+    ).scalars().all()
+    return source_records, new_biz, merged, list(unscored)
+
+
+async def process_business(
+    session: AsyncSession,
+    *,
+    business_id: UUID,
+    campaign_id: UUID,
+    pack: PackSpec,
+) -> tuple[int, ScoreSnapshot | None]:
+    """Stage 3+4+5 for ONE business: detect → fold → score → audit.
+    Returns (evidence_events_added, snapshot | None)."""
+    n = await detect_signals(session, business_id=business_id)
+    snap = await score_business(
+        session, business_id=business_id, campaign_id=campaign_id, pack=pack,
+    )
+    return n, snap
+
+
 async def full_pipeline(
     session: AsyncSession,
     *,
@@ -464,26 +507,24 @@ async def full_pipeline(
     limit: int = 30,
     categories: list[str] | None = None,
 ) -> PipelineStats:
-    """collect → resolve → detect → score for every new business. Returns summary stats."""
+    """Convenience: discover + process every new business. Still used by CLI."""
     stats = PipelineStats()
 
-    stats.source_records = await collect_from_overpass(
+    sr, nb, merged, _ = await discover_only(
         session, campaign_id=campaign_id, lat=lat, lng=lng,
         radius_km=radius_km, limit=limit, categories=categories,
     )
-    new_biz, merged = await resolve_identities(session)
-    stats.businesses_created = new_biz
+    stats.source_records = sr
+    stats.businesses_created = nb
     stats.businesses_merged = merged
 
     businesses = (await session.execute(select(Business))).scalars().all()
     for biz in businesses:
-        n = await detect_signals(session, business_id=biz.id)
-        stats.evidence_events += n
-        stats.detectors_run += len(_DETECTORS)
-
-        snap = await score_business(
+        n, snap = await process_business(
             session, business_id=biz.id, campaign_id=campaign_id, pack=pack,
         )
+        stats.evidence_events += n
+        stats.detectors_run += len(_DETECTORS)
         if snap is not None:
             stats.scored += 1
             stats.class_mix[snap.cls] = stats.class_mix.get(snap.cls, 0) + 1

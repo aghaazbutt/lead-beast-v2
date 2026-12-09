@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Discovered — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Step 1 complete — businesses discovered</h1>
+  <p class="subtitle">Review the list, then pick which ones to run detectors on in Step 2.</p>
+</div>
+
+{% if error %}
+<div class="card" style="border-color:#B2403A; background:#FDF2F0;">
+  <h2 style="color:#B2403A;">Error during discovery</h2>
+  <p>{{ error }}</p>
+</div>
+{% endif %}
+
+<div class="stat-row">
+  <div class="stat-card"><label>Source records fetched</label><span class="stat-value">{{ stats.source_records }}</span></div>
+  <div class="stat-card"><label>New businesses</label><span class="stat-value">{{ stats.new }}</span></div>
+  <div class="stat-card"><label>Merged into existing</label><span class="stat-value">{{ stats.merged }}</span></div>
+  <div class="stat-card"><label>Trade</label><span class="stat-value" style="font-size:1rem;">{{ trade }}</span></div>
+</div>
+
+{% if preview %}
+<form method="post" action="/campaigns/process" id="processForm">
+  <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+  <input type="hidden" name="pack" value="{{ pack }}">
+  <input type="hidden" name="business_ids" id="businessIds" value="">
+
+  <div class="card">
+    <h2>
+      {{ preview|length }} new businesses in {{ area }}
+      <span style="float:right;">
+        <button class="btn" name="process_all" value="1" type="submit"
+                onclick="document.getElementById('businessIds').value=''">
+          ⚙️ Process all
+        </button>
+        <button class="btn secondary" type="button" onclick="submitSelected()" style="margin-left:0.5rem;">
+          ⚙️ Process selected
+        </button>
+      </span>
+    </h2>
+    <p class="muted">
+      Processing runs 25 detectors per business (~5-15 seconds each: website, SSL, schema,
+      marketing stack, social links, listing, vitality, operating style, agency readiness).
+      Start with 3-5 to see results fast, then process the rest.
+    </p>
+    <table style="width:100%; border-collapse: collapse; margin-top:1rem;">
+      <thead>
+        <tr style="text-align:left; border-bottom: 1px solid var(--border);">
+          <th style="padding:8px"><input type="checkbox" id="selAll" onclick="toggleAll(this)"></th>
+          <th style="padding:8px">Business</th>
+          <th style="padding:8px">Trade</th>
+          <th style="padding:8px">Domain</th>
+          <th style="padding:8px">Phone</th>
+          <th style="padding:8px">City</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in preview %}
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:6px">
+            <input type="checkbox" class="bizCheck" value="{{ b.id }}">
+          </td>
+          <td style="padding:6px"><a href="/business/{{ b.id }}">{{ b.name }}</a></td>
+          <td style="padding:6px">{{ b.trade or "—" }}</td>
+          <td style="padding:6px">{% if b.domain %}<a href="https://{{ b.domain }}" target="_blank">{{ b.domain }}</a>{% else %}—{% endif %}</td>
+          <td style="padding:6px">{{ b.phone or "—" }}</td>
+          <td style="padding:6px">{{ b.city or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+
+<script>
+  function toggleAll(cb) {
+    document.querySelectorAll('.bizCheck').forEach(c => c.checked = cb.checked);
+  }
+  function submitSelected() {
+    const ids = Array.from(document.querySelectorAll('.bizCheck:checked')).map(c => c.value);
+    if (!ids.length) { alert('Pick at least one business, or use "Process all".'); return; }
+    document.getElementById('businessIds').value = ids.join(',');
+    document.getElementById('processForm').submit();
+  }
+</script>
+{% else %}
+<div class="card">
+  <h2>No new businesses found</h2>
+  <p class="muted">
+    Overpass returned nothing for <code>{{ trade }}</code> around {{ area }}. Try a wider radius,
+    a different trade, or a more populated area.
+  </p>
+  <p><a class="btn" href="/campaigns/new">← Back to Campaign Studio</a></p>
+</div>
+{% endif %}
+{% endblock %}

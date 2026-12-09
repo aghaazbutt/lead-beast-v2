@@ -114,6 +114,177 @@ async def campaign_new(request: Request) -> HTMLResponse:
     )
 
 
+@app.post("/campaigns/discover", response_class=HTMLResponse)
+async def campaign_discover(
+    request: Request,
+    trade: str = Form("local_services"),
+    area: str = Form(""),
+    radius_km: float = Form(5.0),
+    limit: int = Form(20),
+    lat: str = Form(""),
+    lng: str = Form(""),
+    pack: str = Form("visibility_gap"),
+) -> HTMLResponse:
+    """Step 1 only: discover businesses + resolve identities. No detectors or scoring.
+    Shows the raw list so the operator can pick which to process."""
+    from pathlib import Path
+    from sqlalchemy import select
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Business, Campaign, Offer, Pack as PackRow
+    from leadbeast.geo.geocoder import geocode
+    from leadbeast.jobs.pipeline import discover_only
+    from leadbeast.packs.loader import load_pack
+    from leadbeast.sources.trades import filters_for_trade
+
+    final_lat: float | None = None
+    final_lng: float | None = None
+    try:
+        if lat and lng:
+            final_lat, final_lng = float(lat), float(lng)
+    except ValueError:
+        final_lat = final_lng = None
+    if final_lat is None and area:
+        g = await geocode(area)
+        if g is not None:
+            final_lat, final_lng = g.lat, g.lng
+    if final_lat is None:
+        final_lat, final_lng = 42.6526, -73.7562
+
+    filters = filters_for_trade(trade)
+    pack_spec = load_pack(Path(f"packs/{pack}"))
+
+    try:
+        async with session_scope() as s:
+            offer = (await s.execute(select(Offer))).scalars().first()
+            if offer is None:
+                offer = Offer(
+                    name="Visibility audit and fix",
+                    monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
+                )
+                s.add(offer); await s.flush()
+            pack_row = (await s.execute(
+                select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+            )).scalar_one_or_none()
+            if pack_row is None:
+                raise RuntimeError(f"pack {pack} not seeded.")
+            campaign = Campaign(
+                id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
+                name=f"{trade} @ {area or f'{final_lat:.3f},{final_lng:.3f}'} r={radius_km}km",
+                area=area or f"{final_lat},{final_lng}",
+                size_min=pack_spec.size_min, size_max=pack_spec.size_max,
+                score_threshold=70, status="discovering",
+            )
+            s.add(campaign); await s.flush()
+
+            sr, nb, merged, created_ids = await discover_only(
+                s, campaign_id=campaign.id,
+                lat=final_lat, lng=final_lng,
+                radius_km=radius_km, limit=limit, categories=filters,
+            )
+            campaign.status = "discovered"
+
+            # Pull the fresh business rows for the preview list
+            businesses = (
+                await s.execute(
+                    select(Business).where(Business.id.in_(created_ids))
+                    if created_ids else select(Business).limit(0)
+                )
+            ).scalars().all()
+            preview = [
+                {
+                    "id": str(b.id), "name": b.canonical_name, "trade": b.trade,
+                    "domain": b.domain, "phone": b.phone_e164,
+                    "city": (b.address or {}).get("city") if isinstance(b.address, dict) else None,
+                }
+                for b in businesses
+            ]
+    except Exception as e:
+        logger.warning("campaign_discover.error", error=str(e))
+        return templates.TemplateResponse(
+            request, "campaign_discover_result.html",
+            {"stats": {"source_records": 0, "new": 0, "merged": 0},
+             "preview": [], "trade": trade, "area": area, "radius_km": radius_km,
+             "lat": final_lat, "lng": final_lng, "campaign_id": "",
+             "pack": pack, "error": str(e)},
+        )
+
+    return templates.TemplateResponse(
+        request, "campaign_discover_result.html",
+        {"stats": {"source_records": sr, "new": nb, "merged": merged},
+         "preview": preview, "trade": trade, "area": area, "radius_km": radius_km,
+         "lat": final_lat, "lng": final_lng,
+         "campaign_id": str(campaign.id), "pack": pack},
+    )
+
+
+@app.post("/campaigns/process", response_class=HTMLResponse)
+async def campaign_process(
+    request: Request,
+    campaign_id: str = Form(...),
+    pack: str = Form("visibility_gap"),
+    business_ids: str = Form(""),
+    process_all: str = Form(""),
+) -> HTMLResponse:
+    """Step 2: run detectors + score + audit on the selected business IDs.
+
+    If `process_all` is set, process every business in the campaign. Otherwise
+    process only the comma-separated ids in `business_ids`.
+    """
+    from pathlib import Path
+    from uuid import UUID as U
+    from sqlalchemy import select
+    from leadbeast.core.models import Business, Campaign
+    from leadbeast.jobs.pipeline import _DETECTORS, process_business
+    from leadbeast.packs.loader import load_pack
+
+    pack_spec = load_pack(Path(f"packs/{pack}"))
+    class_mix: dict[str, int] = {"A": 0, "B": 0, "C": 0, "D": 0, "review": 0}
+    scored_count = 0
+    events_total = 0
+
+    try:
+        async with session_scope() as s:
+            camp = await s.get(Campaign, U(campaign_id))
+            if camp is None:
+                raise RuntimeError("campaign not found")
+            if process_all:
+                targets = (await s.execute(select(Business))).scalars().all()
+            else:
+                ids = [U(x.strip()) for x in business_ids.split(",") if x.strip()]
+                targets = (await s.execute(
+                    select(Business).where(Business.id.in_(ids))
+                )).scalars().all()
+            for biz in targets:
+                n, snap = await process_business(
+                    s, business_id=biz.id, campaign_id=camp.id, pack=pack_spec,
+                )
+                events_total += n
+                if snap is not None:
+                    scored_count += 1
+                    class_mix[snap.cls] = class_mix.get(snap.cls, 0) + 1
+            camp.status = "completed"
+    except Exception as e:
+        logger.warning("campaign_process.error", error=str(e))
+        return templates.TemplateResponse(
+            request, "campaign_result.html",
+            {"stats": {"source_records": 0, "businesses_created": 0, "businesses_merged": 0,
+                       "evidence_events": events_total, "scored": scored_count,
+                       "class_mix": class_mix},
+             "trade": "", "area": "", "radius_km": 0, "lat": 0, "lng": 0,
+             "error": str(e)},
+        )
+
+    return templates.TemplateResponse(
+        request, "campaign_result.html",
+        {"stats": {"source_records": len(targets), "businesses_created": 0,
+                   "businesses_merged": 0, "evidence_events": events_total,
+                   "scored": scored_count, "class_mix": class_mix,
+                   "detectors_run": len(_DETECTORS) * len(targets)},
+         "trade": "", "area": "", "radius_km": 0, "lat": 0, "lng": 0},
+    )
+
+
+# Legacy alias — keep /campaigns/run working for any old bookmarks.
 @app.post("/campaigns/run", response_class=HTMLResponse)
 async def campaign_run(
     request: Request,
@@ -125,7 +296,7 @@ async def campaign_run(
     lng: str = Form(""),
     pack: str = Form("visibility_gap"),
 ) -> HTMLResponse:
-    """Run the full pipeline synchronously from the Campaign Studio form."""
+    """Legacy — runs the full pipeline synchronously (old one-click flow)."""
     from pathlib import Path
     from sqlalchemy import select
 
