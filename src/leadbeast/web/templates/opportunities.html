@@ -9,8 +9,27 @@
 <div class="stat-row">
   <div class="stat-card"><label>Businesses discovered</label><span class="stat-value">{{ stats.businesses }}</span></div>
   <div class="stat-card"><label>Scored</label><span class="stat-value">{{ stats.scored }}</span></div>
+  <div class="stat-card"><label>Waiting to process</label><span class="stat-value" style="color:#8A5F17;">{{ unprocessed or 0 }}</span></div>
   <div class="stat-card"><label>Class A + B</label><span class="stat-value">{{ stats.class_a_b }}</span></div>
 </div>
+
+{% if unprocessed and unprocessed > 0 %}
+<div class="card" style="background:#FFF8E7; border-color:#E8D29F;">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+    <div>
+      <h2 style="margin:0;">{{ unprocessed }} businesses waiting to be processed</h2>
+      <p class="muted" style="margin:0.25rem 0 0;">
+        They've been discovered but need the ~25 detectors to run before they can be scored + ranked.
+      </p>
+    </div>
+    <form method="post" action="/campaigns/process-all" style="margin:0;">
+      <button class="btn" type="submit" style="padding:12px 24px; font-size:15px;">
+        ⚙️ Process all {{ unprocessed }} now
+      </button>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 {% if rows %}
 <div class="card">
