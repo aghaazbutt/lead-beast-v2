@@ -189,14 +189,58 @@ def score_campaign(campaign: str, rescore_all: bool = False) -> None:
 # ---- golden ----------------------------------------------------------------
 @golden_app.command("import")
 def golden_import(labels_csv: Path) -> None:
-    """Import golden-set labels from CSV."""
-    console.print(f"[blue]TODO: import golden labels from {labels_csv}[/blue]")
+    """Import golden-set labels from CSV with columns: business_id,signal,truth."""
+    import asyncio
+    import csv
+    from leadbeast.core.db import session_scope
+    from leadbeast.core.models import GoldenLabel
+
+    async def _run() -> None:
+        added = 0
+        async with session_scope() as s:
+            with open(labels_csv, newline="", encoding="utf-8") as fh:
+                reader = csv.DictReader(fh)
+                for row in reader:
+                    bid = row.get("business_id") or row.get("id")
+                    signal = row.get("signal")
+                    truth = row.get("truth") or row.get("label")
+                    if not (bid and signal and truth):
+                        continue
+                    from uuid import UUID
+                    s.add(GoldenLabel(
+                        business_id=UUID(bid),
+                        signal=signal,
+                        truth=truth,
+                        labelled_by="cli",
+                    ))
+                    added += 1
+        console.print(f"[green]imported {added} golden labels[/green]")
+
+    asyncio.run(_run())
 
 
 @golden_app.command("report")
 def golden_report() -> None:
-    """Print precision per signal."""
-    console.print("[blue]TODO: precision per signal (Live / Held back)[/blue]")
+    """Print precision per signal — ≥90% is Live, else Held back."""
+    import asyncio
+    from leadbeast.core.db import session_scope
+    from leadbeast.market.views import signal_precision
+
+    async def _run() -> None:
+        async with session_scope() as s:
+            rows = await signal_precision(s)
+        if not rows:
+            console.print("[yellow]no golden labels yet. Run `leadbeast golden import labels.csv`.[/yellow]")
+            return
+        t = Table(title="Signal precision (golden set)")
+        t.add_column("Signal"); t.add_column("Precision", justify="right")
+        t.add_column("N", justify="right"); t.add_column("Status")
+        for r in rows:
+            colour = "green" if r.status == "Live" else "yellow"
+            t.add_row(r.signal, f"{r.precision:.2f}", str(r.n), f"[{colour}]{r.status}[/{colour}]")
+        console.print(t)
+
+    asyncio.run(_run())
 
 
 # ---- health ----------------------------------------------------------------

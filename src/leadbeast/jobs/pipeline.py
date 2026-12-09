@@ -186,6 +186,8 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
             )
             merged += 1
         else:
+            lat_v = p.get("lat")
+            lng_v = p.get("lng")
             biz = Business(
                 id=new_id(),
                 canonical_name=name,
@@ -198,12 +200,24 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
                     "postcode": nrm.postcode,
                 },
                 trade=next(iter((p.get("trade_tags") or {}).values()), None),
-                lat=p.get("lat"),
-                lng=p.get("lng"),
-                geocoded_at=now() if p.get("lat") and p.get("lng") else None,
+                lat=lat_v,
+                lng=lng_v,
+                geocoded_at=now() if lat_v and lng_v else None,
             )
             session.add(biz)
             await session.flush()
+            if lat_v is not None and lng_v is not None:
+                from sqlalchemy import bindparam, text
+                await session.execute(
+                    text(
+                        "UPDATE business SET geom = ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography "
+                        "WHERE id = :id"
+                    ).bindparams(
+                        bindparam("lat", float(lat_v)),
+                        bindparam("lng", float(lng_v)),
+                        bindparam("id", biz.id),
+                    )
+                )
             rec.business_id = biz.id
             session.add(
                 IdentityLink(

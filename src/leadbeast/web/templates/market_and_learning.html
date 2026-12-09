@@ -5,7 +5,70 @@
   <h1>Market and learning</h1>
   <p class="subtitle">What the market looks like and what actually turns into paying customers.</p>
 </div>
-<div class="card">
-  <p class="muted">Funnel + gap-type bars + signal precision table + learned-state card wire up in Phase 5 from <code>MarketService</code>.</p>
+
+{% if stats %}
+<div class="stat-row">
+  <div class="stat-card"><label>Source records</label><span class="stat-value">{{ stats.source_records }}</span></div>
+  <div class="stat-card"><label>Businesses</label><span class="stat-value">{{ stats.businesses }}</span></div>
+  <div class="stat-card"><label>Scored</label><span class="stat-value">{{ stats.scored }}</span></div>
+  <div class="stat-card"><label>Class A + B</label><span class="stat-value">{{ stats.class_mix.A + stats.class_mix.B }}</span></div>
 </div>
+
+<div class="card">
+  <h2>Class mix</h2>
+  <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap: 1rem;">
+    {% for cls in ['A', 'B', 'C', 'D', 'review'] %}
+    <div style="text-align:center;">
+      <span class="badge badge-class-{{ cls.lower() }}">{{ cls }}</span>
+      <div style="font-size:1.6rem; font-weight:600; font-family:'Space Grotesk';">{{ stats.class_mix[cls] }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% if stats.gap_mix %}
+<div class="card">
+  <h2>Where the gap is</h2>
+  <table style="width:100%; border-collapse: collapse;">
+    <tbody>
+      {% for gap, count in stats.gap_mix.items() %}
+      <tr><td style="padding:6px;">{{ gap }}</td><td style="padding:6px; text-align:right;"><strong>{{ count }}</strong></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% else %}
+<div class="card">
+  <p class="muted">Database not reachable or empty. Run the pipeline first.</p>
+</div>
+{% endif %}
+
+{% if precisions %}
+<div class="card">
+  <h2>Signal precision (golden set)</h2>
+  <p class="muted">A signal is only used in outreach once ≥90% precise on the hand-labelled sample.</p>
+  <table style="width:100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align:left; border-bottom:1px solid var(--border);">
+        <th style="padding:6px">Signal</th><th style="padding:6px">Precision</th>
+        <th style="padding:6px">N</th><th style="padding:6px">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in precisions %}
+      <tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:6px"><code>{{ p.signal }}</code></td>
+        <td style="padding:6px">{{ "%.0f"|format(p.precision * 100) }}%</td>
+        <td style="padding:6px">{{ p.n }}</td>
+        <td style="padding:6px">
+          {% if p.status == "Live" %}<span class="badge badge-class-a">Live</span>
+          {% else %}<span class="badge badge-class-c">Held back</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
 {% endblock %}

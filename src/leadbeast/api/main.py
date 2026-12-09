@@ -96,13 +96,72 @@ async def campaign_new(request: Request) -> HTMLResponse:
 
 
 @app.get("/map", response_class=HTMLResponse)
-async def map_targeting(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "map_targeting.html", {})
+async def map_targeting(
+    request: Request,
+    lat: float | None = None,
+    lng: float | None = None,
+    radius_km: float = 10.0,
+) -> HTMLResponse:
+    results = []
+    if lat is not None and lng is not None:
+        try:
+            from leadbeast.geo.radius import businesses_in_radius
+            async with session_scope() as s:
+                results = await businesses_in_radius(
+                    s, lat=lat, lng=lng, radius_km=radius_km, limit=200
+                )
+        except Exception as e:
+            logger.warning("map.radius_error", error=str(e))
+    return templates.TemplateResponse(
+        request, "map_targeting.html",
+        {"lat": lat, "lng": lng, "radius_km": radius_km, "results": results},
+    )
+
+
+@app.get("/map/businesses")
+async def map_businesses(
+    lat: float, lng: float, radius_km: float = 10.0
+) -> JSONResponse:
+    from leadbeast.geo.radius import businesses_in_radius
+    try:
+        async with session_scope() as s:
+            rows = await businesses_in_radius(
+                s, lat=lat, lng=lng, radius_km=radius_km, limit=500
+            )
+        for r in rows:
+            r["id"] = str(r["id"])
+            r["distance_m"] = int(r["distance_m"])
+        return JSONResponse({"count": len(rows), "results": rows})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@app.get("/geocode")
+async def geocode_endpoint(q: str) -> JSONResponse:
+    from leadbeast.geo.geocoder import geocode
+    g = await geocode(q)
+    if g is None:
+        return JSONResponse({"found": False})
+    return JSONResponse({
+        "found": True, "lat": g.lat, "lng": g.lng,
+        "label": g.label, "confidence": g.confidence,
+    })
 
 
 @app.get("/market", response_class=HTMLResponse)
 async def market(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "market_and_learning.html", {})
+    from leadbeast.market.views import market_stats, signal_precision
+    try:
+        async with session_scope() as s:
+            stats = await market_stats(s)
+            precisions = await signal_precision(s)
+    except Exception as e:
+        logger.warning("market.db_error", error=str(e))
+        stats, precisions = None, []
+    return templates.TemplateResponse(
+        request, "market_and_learning.html",
+        {"stats": stats, "precisions": precisions},
+    )
 
 
 @app.get("/alerts", response_class=HTMLResponse)

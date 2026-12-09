@@ -5,7 +5,56 @@
   <h1>Map targeting</h1>
   <p class="subtitle">Drop a pin or type an address. LeadBeast shows ideal customers already found nearby.</p>
 </div>
+
 <div class="card">
-  <p class="muted">PostGIS radius queries + Leaflet (OSM tiles) + Save as campaign area / Save as Panic Watch — wires up in Phase 4.</p>
+  <form method="get" action="/map" style="display:grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; align-items:end;">
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Latitude</label>
+      <input name="lat" value="{{ lat or '42.6526' }}" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:6px;">
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Longitude</label>
+      <input name="lng" value="{{ lng or '-73.7562' }}" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:6px;">
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Radius (km)</label>
+      <input name="radius_km" value="{{ radius_km }}" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:6px;">
+    </div>
+    <button class="btn">Find businesses</button>
+  </form>
+  <p class="muted" style="margin-top:8px;">
+    Or <a href="/geocode?q=Albany, NY" target="_blank">geocode an address</a>.
+    Backed by PostGIS <code>ST_DWithin</code> on the <code>business.geom</code> column.
+  </p>
 </div>
+
+{% if results %}
+<div class="card">
+  <h2>{{ results|length }} businesses within {{ radius_km }} km</h2>
+  <table style="width:100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align:left; border-bottom:1px solid var(--border);">
+        <th style="padding:6px">Business</th>
+        <th style="padding:6px">Trade</th>
+        <th style="padding:6px">Distance</th>
+        <th style="padding:6px">Size</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results %}
+      <tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:6px"><a href="/business/{{ r.id }}">{{ r.canonical_name }}</a></td>
+        <td style="padding:6px">{{ r.trade or '—' }}</td>
+        <td style="padding:6px">{{ "%.1f"|format(r.distance_m / 1000.0) }} km</td>
+        <td style="padding:6px">{{ r.size_band }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif lat is not none %}
+<div class="card">
+  <p class="muted">No businesses in the database within that radius yet. Run <code>uv run leadbeast pipeline run --area "Albany, NY" --trade hvac</code> to discover some.</p>
+</div>
+{% endif %}
 {% endblock %}
