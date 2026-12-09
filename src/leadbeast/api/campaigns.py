@@ -107,3 +107,95 @@ async def delete_campaign(session: AsyncSession, *, campaign_id: UUID) -> bool:
     c.status = "deleted"
     await session.flush()
     return True
+
+
+# ---- Full CRUD -------------------------------------------------------------
+
+async def campaign_detail(
+    session: AsyncSession, *, campaign_id: UUID
+) -> dict | None:
+    """Full campaign view: editable fields, counts, top scored businesses."""
+    c = await session.get(Campaign, campaign_id)
+    if c is None:
+        return None
+    offer = await session.get(Offer, c.offer_id) if c.offer_id else None
+
+    snaps = (await session.execute(
+        select(ScoreSnapshot).where(ScoreSnapshot.campaign_id == c.id)
+        .order_by(ScoreSnapshot.total.desc()).limit(50)
+    )).scalars().all()
+    class_counts: dict[str, int] = {}
+    for sn in snaps:
+        class_counts[sn.cls] = class_counts.get(sn.cls, 0) + 1
+
+    top: list[dict] = []
+    for sn in snaps[:20]:
+        biz = await session.get(Business, sn.business_id)
+        top.append({
+            "business_id": str(sn.business_id),
+            "name": biz.canonical_name if biz else "—",
+            "trade": biz.trade if biz else None,
+            "cls": sn.cls,
+            "total": float(sn.total),
+            "confidence": sn.confidence,
+        })
+
+    return {
+        "id": str(c.id),
+        "name": c.name,
+        "area": c.area,
+        "status": c.status,
+        "size_min": c.size_min,
+        "size_max": c.size_max,
+        "budget_cap_cents": c.budget_cap_cents,
+        "score_threshold": c.score_threshold,
+        "offer_name": offer.name if offer else "—",
+        "created_at": c.created_at,
+        "updated_at": c.updated_at,
+        "scored": len(snaps),
+        "class_counts": class_counts,
+        "top": top,
+    }
+
+
+async def update_campaign(
+    session: AsyncSession, *,
+    campaign_id: UUID,
+    name: str | None = None,
+    area: str | None = None,
+    size_min: int | None = None,
+    size_max: int | None = None,
+    score_threshold: int | None = None,
+    budget_cap_cents: int | None = None,
+) -> bool:
+    c = await session.get(Campaign, campaign_id)
+    if c is None:
+        return False
+    if name is not None and name.strip():
+        c.name = name.strip()
+    if area is not None and area.strip():
+        c.area = area.strip()
+    if size_min is not None:
+        c.size_min = max(1, int(size_min))
+    if size_max is not None:
+        c.size_max = max(c.size_min, int(size_max))
+    if score_threshold is not None:
+        c.score_threshold = max(0, min(100, int(score_threshold)))
+    if budget_cap_cents is not None:
+        c.budget_cap_cents = max(0, int(budget_cap_cents))
+    await session.flush()
+    return True
+
+
+async def set_campaign_status(
+    session: AsyncSession, *, campaign_id: UUID, status: str
+) -> bool:
+    allowed = {"draft", "discovering", "discovered", "running", "paused", "completed", "deleted"}
+    if status not in allowed:
+        return False
+    c = await session.get(Campaign, campaign_id)
+    if c is None:
+        return False
+    c.status = status
+    await session.flush()
+    return True

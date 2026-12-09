@@ -109,14 +109,17 @@ async def campaigns_list_page(request: Request) -> HTMLResponse:
 
 @app.post("/campaigns/process-all", response_class=HTMLResponse)
 async def campaigns_process_all(request: Request) -> HTMLResponse:
-    """Run the detector pipeline on every discovered-but-unscored business."""
+    """Enqueue process_business for every discovered-but-unscored business.
+
+    Fires off Procrastinate tasks and returns immediately so the UI isn't blocked.
+    Falls back to running inline (as before) if the worker isn't reachable.
+    """
     from pathlib import Path
     from fastapi.responses import RedirectResponse
     from sqlalchemy import select
     from leadbeast.api.campaigns import unprocessed_business_ids
     from leadbeast.core.ids import new_id
     from leadbeast.core.models import Campaign, Offer, Pack as PackRow
-    from leadbeast.jobs.pipeline import process_business
     from leadbeast.packs.loader import load_pack
 
     try:
@@ -144,11 +147,30 @@ async def campaigns_process_all(request: Request) -> HTMLResponse:
                 )
                 s.add(camp); await s.flush()
             ids = await unprocessed_business_ids(s, limit=200)
-            for bid in ids:
-                await process_business(
-                    s, business_id=bid, campaign_id=camp.id, pack=pack_spec,
-                )
-            camp.status = "completed"
+
+        # Try to enqueue on the Procrastinate worker first.
+        try:
+            from leadbeast.jobs.app import process_business_task, procrastinate_app
+            async with procrastinate_app.open_async():
+                for bid in ids:
+                    await process_business_task.defer_async(
+                        business_id=str(bid),
+                        campaign_id=str(camp.id),
+                        pack_dir="packs/visibility_gap",
+                    )
+            logger.info("process_all.enqueued", count=len(ids))
+        except Exception as e:
+            # Fallback: synchronous inline — same behaviour as before Procrastinate.
+            logger.warning("process_all.enqueue_failed_falling_back_inline", error=str(e))
+            from leadbeast.jobs.pipeline import process_business
+            async with session_scope() as s2:
+                for bid in ids:
+                    try:
+                        await process_business(
+                            s2, business_id=bid, campaign_id=camp.id, pack=pack_spec,
+                        )
+                    except Exception as pe:
+                        logger.warning("process_all.one_failed", bid=str(bid), error=str(pe))
     except Exception as e:
         logger.warning("process_all.error", error=str(e))
     return RedirectResponse("/opportunities", status_code=303)  # type: ignore[return-value]
@@ -166,11 +188,130 @@ async def campaigns_delete(request: Request, campaign_id: str) -> HTMLResponse:
     return RedirectResponse("/campaigns", status_code=303)  # type: ignore[return-value]
 
 
+@app.get("/campaigns/{campaign_id}", response_class=HTMLResponse)
+async def campaigns_detail_page(request: Request, campaign_id: str) -> HTMLResponse:
+    from leadbeast.api.campaigns import campaign_detail
+    data: dict | None = None
+    try:
+        async with session_scope() as s:
+            data = await campaign_detail(s, campaign_id=UUID(campaign_id))
+    except Exception as e:
+        logger.warning("campaign_detail.error", error=str(e))
+    if data is None:
+        return HTMLResponse("Campaign not found", status_code=404)
+    return templates.TemplateResponse(
+        request, "campaign_detail.html", {"c": data},
+    )
+
+
+@app.post("/campaigns/{campaign_id}/edit", response_class=HTMLResponse)
+async def campaigns_edit(
+    request: Request, campaign_id: str,
+    name: str = Form(""),
+    area: str = Form(""),
+    size_min: int = Form(1),
+    size_max: int = Form(25),
+    score_threshold: int = Form(70),
+    budget_cap_cents: int = Form(3000),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.api.campaigns import update_campaign
+    try:
+        async with session_scope() as s:
+            await update_campaign(
+                s, campaign_id=UUID(campaign_id),
+                name=name, area=area, size_min=size_min, size_max=size_max,
+                score_threshold=score_threshold, budget_cap_cents=budget_cap_cents,
+            )
+    except Exception as e:
+        logger.warning("campaign_edit.error", error=str(e))
+    return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/campaigns/{campaign_id}/status", response_class=HTMLResponse)
+async def campaigns_set_status(
+    request: Request, campaign_id: str, status: str = Form(...),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.api.campaigns import set_campaign_status
+    try:
+        async with session_scope() as s:
+            await set_campaign_status(s, campaign_id=UUID(campaign_id), status=status)
+    except Exception as e:
+        logger.warning("campaign_status.error", error=str(e))
+    return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/campaigns/{campaign_id}/rerun", response_class=HTMLResponse)
+async def campaigns_rerun(
+    request: Request, campaign_id: str,
+    radius_km: float = Form(5.0), limit: int = Form(20),
+) -> HTMLResponse:
+    """Re-run discovery for this campaign's existing area."""
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.models import Campaign as _Campaign
+    from leadbeast.geo.geocoder import geocode
+    from leadbeast.jobs.pipeline import discover_only
+    try:
+        async with session_scope() as s:
+            c = await s.get(_Campaign, UUID(campaign_id))
+            if c is None:
+                return HTMLResponse("Campaign not found", status_code=404)
+            g = await geocode(c.area)
+            if g is None:
+                logger.warning("campaign_rerun.geocode_failed", area=c.area)
+                return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
+            c.status = "discovering"
+            await s.flush()
+            src, new, merged, _ids = await discover_only(
+                s, campaign_id=c.id, lat=g.lat, lng=g.lng,
+                radius_km=radius_km, limit=limit, area_label=c.area,
+            )
+            c.status = "discovered"
+        logger.info("campaign.reran", campaign=campaign_id, source_records=src, new=new)
+    except Exception as e:
+        logger.warning("campaign_rerun.error", error=str(e))
+    return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
+
+
 @app.get("/business/{business_id}", response_class=HTMLResponse)
 async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select as _select
     from leadbeast.api.business_360_query import rich_business_360
+    from leadbeast.core.models import Business as _Business, ScoreSnapshot as _Snap
+
+    # Shortcut: /business/latest → redirect to the most recently scored business.
+    if business_id in ("latest", "top", "best"):
+        try:
+            async with session_scope() as s:
+                snap = (await s.execute(
+                    _select(_Snap).order_by(_Snap.total.desc()).limit(1)
+                )).scalar_one_or_none()
+                if snap is None:
+                    # No scored row — pick the most recent business
+                    biz = (await s.execute(
+                        _select(_Business).order_by(_Business.created_at.desc()).limit(1)
+                    )).scalar_one_or_none()
+                    if biz is None:
+                        return HTMLResponse("No businesses discovered yet.", status_code=404)
+                    return RedirectResponse(f"/business/{biz.id}", status_code=303)  # type: ignore[return-value]
+                return RedirectResponse(f"/business/{snap.business_id}", status_code=303)  # type: ignore[return-value]
+        except Exception as e:
+            logger.warning("business_latest.error", error=str(e))
+            return HTMLResponse("Could not resolve 'latest'.", status_code=500)
+
     try:
         biz_uuid = UUID(business_id)
+    except ValueError:
+        return HTMLResponse(
+            f"<p>Not a valid business id: <code>{business_id}</code>. "
+            f'Try <a href="/opportunities">/opportunities</a> or '
+            f'<a href="/business/latest">/business/latest</a>.</p>',
+            status_code=400,
+        )
+
+    try:
         async with session_scope() as s:
             data = await rich_business_360(s, business_id=biz_uuid)
     except Exception as e:

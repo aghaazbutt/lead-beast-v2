@@ -584,13 +584,124 @@ async def process_business(
     campaign_id: UUID,
     pack: PackSpec,
 ) -> tuple[int, ScoreSnapshot | None]:
-    """Stage 3+4+5 for ONE business: detect → fold → score → audit.
-    Returns (evidence_events_added, snapshot | None)."""
+    """Stage 2.5+3+4+5+6 for ONE business:
+    enrich domain → detect → fold → score → audit → persist draft.
+    Returns (evidence_events_added, snapshot | None).
+    """
+    # Stage 2.5: if the business has no domain, try Places Details (~0.2¢).
+    biz_row = await session.get(Business, business_id)
+    if biz_row is not None and not biz_row.domain:
+        try:
+            from leadbeast.sources.places_details import enrich_business_domains
+            await enrich_business_domains(session, limit=1)
+            # Refresh in case Place Details filled domain/phone.
+            await session.refresh(biz_row)
+        except Exception as e:
+            logger.warning("process_business.enrich_failed",
+                           business=str(business_id), error=str(e))
+
     n = await detect_signals(session, business_id=business_id)
     snap = await score_business(
         session, business_id=business_id, campaign_id=campaign_id, pack=pack,
     )
+    # Stage 6: generate + persist draft for Class A/B/review.
+    if snap is not None and snap.cls in ("A", "B", "review"):
+        try:
+            await _persist_draft(
+                session, business_id=business_id,
+                campaign_id=campaign_id, pack=pack,
+            )
+        except Exception as e:
+            logger.warning("draft.persist_failed",
+                           business=str(business_id), error=str(e))
     return n, snap
+
+
+async def _persist_draft(
+    session: AsyncSession, *,
+    business_id: UUID, campaign_id: UUID, pack: PackSpec,
+) -> None:
+    """Build a draft via outreach.drafts.draft_opener and persist as an outreach_draft row."""
+    from leadbeast.core.config import get_settings
+    from leadbeast.core.models import Contact as ContactModel, OutreachDraftModel
+    from leadbeast.domain.business import Business as BusinessDomain
+    from leadbeast.outreach.drafts import draft_opener
+    from leadbeast.scoring.builder import build_facts
+
+    biz_row = await session.get(Business, business_id)
+    if biz_row is None:
+        return
+
+    biz_dom = BusinessDomain(
+        id=biz_row.id,
+        canonical_name=biz_row.canonical_name,
+        phone_e164=biz_row.phone_e164,
+        domain=biz_row.domain,
+        address=biz_row.address,
+        trade=biz_row.trade,
+        size_band=biz_row.size_band or "unknown",
+        operating_style=biz_row.operating_style or "unknown",
+        status=biz_row.status,
+    )
+
+    contact_row = (await session.execute(
+        select(ContactModel).where(ContactModel.business_id == business_id).limit(1)
+    )).scalar_one_or_none()
+    contact_dom = None
+    if contact_row is not None:
+        from leadbeast.domain.business import Contact as ContactDomain
+        try:
+            contact_dom = ContactDomain(
+                id=contact_row.id, business_id=contact_row.business_id,
+                name=contact_row.name, role=contact_row.role,
+                email=contact_row.email, phone_e164=contact_row.phone_e164,
+                channel_pref=contact_row.channel_pref,
+                contact_type=contact_row.contact_type,
+                confidence=float(contact_row.confidence),
+                verified_at=contact_row.verified_at,
+                source_url=contact_row.source_url,
+            )
+        except Exception:
+            contact_dom = None
+
+    facts = await build_facts(session, business_id=business_id)
+    snap_row = (await session.execute(
+        select(ScoreSnapshot).where(ScoreSnapshot.business_id == business_id)
+        .order_by(ScoreSnapshot.created_at.desc()).limit(1)
+    )).scalar_one_or_none()
+    if snap_row is None:
+        return
+
+    from leadbeast.domain.score import ScoreResult
+    score_result = ScoreResult(
+        business_id=business_id, campaign_id=campaign_id,
+        pack_version=snap_row.pack_version,
+        need=float(snap_row.need), ability=float(snap_row.ability),
+        timing=float(snap_row.timing), reach=float(snap_row.reach),
+        coverage=snap_row.coverage or {}, confidence=snap_row.confidence,
+        total=float(snap_row.total), cls=snap_row.cls,
+    )
+
+    operator = get_settings().operator_name or "the LeadBeast team"
+    result = draft_opener(
+        business=biz_dom, resolved=facts.resolved, score=score_result,
+        contact=contact_dom, operator_name=operator,
+        campaign_id=campaign_id, trade_label=biz_row.trade,
+    )
+    if result.draft is None:
+        return
+    session.add(OutreachDraftModel(
+        id=result.draft.id,
+        business_id=result.draft.business_id,
+        campaign_id=result.draft.campaign_id,
+        channel=result.draft.channel,
+        subject=result.draft.subject,
+        body=result.draft.body,
+        cited_evidence_ids=list(result.draft.cited_evidence_ids),
+        status=result.draft.status,
+        created_at=result.draft.created_at,
+    ))
+    await session.flush()
 
 
 async def full_pipeline(

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }} — Campaign — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <a href="/campaigns" class="muted">&larr; All campaigns</a>
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem;">
+    <div>
+      <h1 style="margin:4px 0;">
+        {{ c.name }}
+        {% if c.status == 'completed' %}<span class="badge badge-class-a">Completed</span>
+        {% elif c.status == 'discovered' %}<span class="badge badge-class-b">Discovered</span>
+        {% elif c.status == 'running' %}<span class="badge badge-class-b">Running</span>
+        {% elif c.status == 'paused' %}<span class="badge badge-class-c">Paused</span>
+        {% elif c.status == 'discovering' %}<span class="badge badge-class-c">Discovering</span>
+        {% elif c.status == 'deleted' %}<span class="badge badge-class-d">Deleted</span>
+        {% else %}<span class="badge badge-class-d">{{ c.status }}</span>{% endif %}
+      </h1>
+      <p class="subtitle">
+        Area <strong>{{ c.area }}</strong> ·
+        offer <strong>{{ c.offer_name }}</strong> ·
+        size {{ c.size_min }}–{{ c.size_max }} ·
+        created {{ c.created_at.strftime("%b %d, %Y %H:%M") }}
+      </p>
+    </div>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+      {% if c.status in ('running', 'discovered', 'discovering') %}
+      <form method="post" action="/campaigns/{{ c.id }}/status" style="display:inline;">
+        <input type="hidden" name="status" value="paused">
+        <button class="btn secondary" type="submit">⏸ Pause</button>
+      </form>
+      {% elif c.status == 'paused' %}
+      <form method="post" action="/campaigns/{{ c.id }}/status" style="display:inline;">
+        <input type="hidden" name="status" value="running">
+        <button class="btn" type="submit">▶ Resume</button>
+      </form>
+      {% endif %}
+
+      <form method="post" action="/campaigns/{{ c.id }}/rerun" style="display:inline;">
+        <input type="hidden" name="radius_km" value="5">
+        <input type="hidden" name="limit" value="20">
+        <button class="btn secondary" type="submit">🔁 Re-run discovery</button>
+      </form>
+
+      <a class="btn" href="/opportunities?campaign={{ c.id }}">View leads →</a>
+    </div>
+  </div>
+</div>
+
+<div class="stat-row">
+  <div class="stat-card"><label>Scored</label><span class="stat-value">{{ c.scored }}</span></div>
+  <div class="stat-card"><label>Class A</label><span class="stat-value">{{ c.class_counts.A or 0 }}</span></div>
+  <div class="stat-card"><label>Class B</label><span class="stat-value">{{ c.class_counts.B or 0 }}</span></div>
+  <div class="stat-card"><label>Review</label><span class="stat-value">{{ c.class_counts.review or 0 }}</span></div>
+</div>
+
+<div style="display:grid; grid-template-columns: 1fr 1.5fr; gap:1.5rem;">
+
+<!-- Edit form -->
+<div class="card">
+  <h2 style="margin-top:0;">Edit</h2>
+  <form method="post" action="/campaigns/{{ c.id }}/edit">
+    <label style="font-size:0.85rem; color:var(--text-muted);">Name</label>
+    <input type="text" name="name" value="{{ c.name }}" required
+           style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:0.75rem;">
+
+    <label style="font-size:0.85rem; color:var(--text-muted);">Area</label>
+    <input type="text" name="area" value="{{ c.area }}" required
+           style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:0.75rem;">
+
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.5rem;">
+      <div>
+        <label style="font-size:0.85rem; color:var(--text-muted);">Size min</label>
+        <input type="number" name="size_min" value="{{ c.size_min }}" min="1" max="500"
+               style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+      </div>
+      <div>
+        <label style="font-size:0.85rem; color:var(--text-muted);">Size max</label>
+        <input type="number" name="size_max" value="{{ c.size_max }}" min="1" max="500"
+               style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.5rem; margin-top:0.75rem;">
+      <div>
+        <label style="font-size:0.85rem; color:var(--text-muted);">Score threshold</label>
+        <input type="number" name="score_threshold" value="{{ c.score_threshold }}" min="0" max="100"
+               style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+      </div>
+      <div>
+        <label style="font-size:0.85rem; color:var(--text-muted);">Budget cap (¢)</label>
+        <input type="number" name="budget_cap_cents" value="{{ c.budget_cap_cents }}" min="0"
+               style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+      </div>
+    </div>
+
+    <div style="margin-top:1rem; display:flex; justify-content:space-between; align-items:center;">
+      <button class="btn" type="submit">💾 Save changes</button>
+      <form method="post" action="/campaigns/{{ c.id }}/delete" style="display:inline;"
+            onsubmit="return confirm('Delete this campaign? Score history is kept.');">
+        <button class="btn secondary" type="submit" style="color:#B2403A;">🗑 Delete</button>
+      </form>
+    </div>
+  </form>
+</div>
+
+<!-- Top leads -->
+<div class="card">
+  <h2 style="margin-top:0;">Top leads <small class="muted" style="font-weight:400; font-size:0.85rem;">by score</small></h2>
+  {% if c.top %}
+  <table style="width:100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align:left; border-bottom:1px solid var(--border);">
+        <th style="padding:6px">Business</th>
+        <th style="padding:6px">Class</th>
+        <th style="padding:6px">Score</th>
+        <th style="padding:6px">Conf.</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in c.top %}
+      <tr style="border-bottom:1px solid var(--border);">
+        <td style="padding:6px"><a href="/business/{{ t.business_id }}">{{ t.name }}</a><br>
+          <small class="muted">{{ t.trade or "—" }}</small></td>
+        <td style="padding:6px"><span class="badge badge-class-{{ t.cls.lower() }}">{{ t.cls }}</span></td>
+        <td style="padding:6px"><strong>{{ "%.1f"|format(t.total) }}</strong></td>
+        <td style="padding:6px" class="muted">{{ t.confidence }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No scored businesses yet. Hit "Re-run discovery" or "Process all" on Opportunities.</p>
+  {% endif %}
+</div>
+
+</div>
+{% endblock %}

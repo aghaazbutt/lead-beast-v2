@@ -94,9 +94,13 @@
   <div class="card">
     <h2>Where to look</h2>
     <div class="form-row">
-      <div>
+      <div style="position:relative;">
         <label class="field" for="area">Area (town, city, or ZIP)</label>
-        <input type="text" name="area" id="area" placeholder="e.g. Albany, NY" value="Albany, NY" required>
+        <input type="text" name="area" id="area" placeholder="e.g. Albany, NY" value="Albany, NY"
+               autocomplete="off" required>
+        <div id="area-suggestions" style="display:none; position:absolute; top:100%; left:0; right:0;
+             background:white; border:1px solid var(--border); border-radius:6px;
+             max-height:220px; overflow-y:auto; z-index:1000; margin-top:2px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);"></div>
       </div>
       <div>
         <label class="field" for="radius_km">Radius (km)</label>
@@ -156,23 +160,54 @@
 
   map.on('click', (e) => setPin(e.latlng, 'manual click'));
 
-  // When area input changes, geocode and recenter.
+  // Multi-result Places Autocomplete (Google → OSM fallback). Same backend as /map.
   const areaInput = document.getElementById('area');
-  let geocodeTimeout = null;
+  const areaSuggest = document.getElementById('area-suggestions');
+  let acTimer = null;
+
+  function flyToPrediction(p) {
+    areaInput.value = p.label;
+    areaSuggest.style.display = 'none';
+    if (p.source === 'google' && p.place_id) {
+      fetch(`/places/details?place_id=${encodeURIComponent(p.place_id)}`)
+        .then(r => r.json()).then(d => {
+          if (d.found) {
+            map.setView([d.lat, d.lng], 13);
+            setPin({ lat: d.lat, lng: d.lng }, 'autocomplete');
+          }
+        });
+    } else if (p.lat && p.lng) {
+      map.setView([p.lat, p.lng], 13);
+      setPin({ lat: p.lat, lng: p.lng }, 'autocomplete');
+    }
+  }
+
   areaInput.addEventListener('input', () => {
-    clearTimeout(geocodeTimeout);
-    geocodeTimeout = setTimeout(async () => {
+    clearTimeout(acTimer);
+    acTimer = setTimeout(async () => {
       const q = areaInput.value.trim();
-      if (q.length < 3) return;
+      if (q.length < 2) { areaSuggest.style.display = 'none'; return; }
       try {
-        const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
+        const r = await fetch(`/places/autocomplete?q=${encodeURIComponent(q)}`);
         const d = await r.json();
-        if (d.found) {
-          map.setView([d.lat, d.lng], 12);
-          setPin({ lat: d.lat, lng: d.lng }, 'geocoded');
-        }
-      } catch (e) { /* ignore */ }
-    }, 600);
+        const preds = d.predictions || [];
+        if (preds.length === 0) { areaSuggest.style.display = 'none'; return; }
+        areaSuggest.innerHTML = preds.map(p => `
+          <div style="padding:10px 12px; cursor:pointer; border-bottom:1px solid var(--border);"
+               onmouseover="this.style.background='#F0EDE3';" onmouseout="this.style.background='white';">
+            📍 ${p.label}
+            <small style="color:var(--text-muted); float:right;">${p.source}</small>
+          </div>`).join('');
+        [...areaSuggest.children].forEach((el, i) => {
+          el.addEventListener('click', () => flyToPrediction(preds[i]));
+        });
+        areaSuggest.style.display = 'block';
+      } catch (e) { areaSuggest.style.display = 'none'; }
+    }, 250);
+  });
+  document.addEventListener('click', (e) => {
+    if (!areaSuggest.contains(e.target) && e.target !== areaInput)
+      areaSuggest.style.display = 'none';
   });
 
   // Draw the radius circle when the user changes it.

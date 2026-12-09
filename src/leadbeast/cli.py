@@ -452,15 +452,59 @@ def pipeline_run(
 
 # ---- workers ---------------------------------------------------------------
 @app.command("worker")
-def worker() -> None:
-    """Run the Procrastinate worker loop (stub for Phase 1)."""
-    console.print("[blue]TODO: start Procrastinate worker (Phase 2)[/blue]")
+def worker(queues: str = "pipeline,alerts,default") -> None:
+    """Run the Procrastinate worker loop on the given queues."""
+    import asyncio
+
+    from leadbeast.jobs.app import procrastinate_app
+
+    async def _run() -> None:
+        async with procrastinate_app.open_async():
+            console.print(f"[green]worker started on queues: {queues}[/green]")
+            await procrastinate_app.run_worker_async(
+                queues=[q.strip() for q in queues.split(",") if q.strip()],
+                wait=True,
+            )
+
+    asyncio.run(_run())
 
 
 @app.command("scheduler")
-def scheduler() -> None:
-    """Run the periodic scheduler (nightly refresh, canary checks)."""
-    console.print("[blue]TODO: start scheduler (Phase 2)[/blue]")
+def scheduler(interval_min: int = 15) -> None:
+    """Enqueue periodic jobs (alerts evaluator etc.) every `interval_min` minutes."""
+    import asyncio
+    import time
+
+    from leadbeast.jobs.app import evaluate_watches_task, procrastinate_app
+
+    async def _run() -> None:
+        async with procrastinate_app.open_async():
+            console.print(f"[green]scheduler started, interval {interval_min} min[/green]")
+            while True:
+                try:
+                    await evaluate_watches_task.defer_async()
+                    console.print("[dim]enqueued evaluate_watches[/dim]")
+                except Exception as e:
+                    console.print(f"[red]scheduler error: {e}[/red]")
+                await asyncio.sleep(interval_min * 60)
+                _ = time.time()
+
+    asyncio.run(_run())
+
+
+@app.command("procrastinate-schema")
+def procrastinate_schema() -> None:
+    """Install Procrastinate's own schema (one-time setup)."""
+    import asyncio
+
+    from leadbeast.jobs.app import procrastinate_app
+
+    async def _run() -> None:
+        async with procrastinate_app.open_async():
+            await procrastinate_app.schema_manager.apply_schema_async()
+            console.print("[green]procrastinate schema applied[/green]")
+
+    asyncio.run(_run())
 
 
 if __name__ == "__main__":

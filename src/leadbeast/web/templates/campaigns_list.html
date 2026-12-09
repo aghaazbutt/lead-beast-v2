@@ -54,7 +54,8 @@
         <td style="padding:8px">{{ c.class_a_b }}</td>
         <td style="padding:8px" class="muted">{{ c.created_at.strftime("%b %d, %H:%M") }}</td>
         <td style="padding:8px">
-          <a class="btn" href="/opportunities?campaign={{ c.id }}" style="padding:4px 10px; font-size:12px;">View leads</a>
+          <a class="btn" href="/campaigns/{{ c.id }}" style="padding:4px 10px; font-size:12px;">Open</a>
+          <a class="btn secondary" href="/opportunities?campaign={{ c.id }}" style="padding:4px 10px; font-size:12px;">Leads</a>
           <form method="post" action="/campaigns/{{ c.id }}/delete" style="display:inline;"
                 onsubmit="return confirm('Delete this campaign?');">
             <button class="btn secondary" type="submit" style="padding:4px 8px; font-size:12px;">🗑</button>
