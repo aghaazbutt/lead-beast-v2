@@ -68,8 +68,9 @@
 <script>
   const DEFAULT_CENTER = [{{ lat or 42.6526 }}, {{ lng or -73.7562 }}];
   const map = L.map('map').setView(DEFAULT_CENTER, 12);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '© OpenStreetMap contributors', maxZoom: 18,
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    attribution: '© OpenStreetMap contributors © CARTO', maxZoom: 19,
+    subdomains: 'abcd',
   }).addTo(map);
 
   let center = null, radiusCircle = null, pinMarker = null;

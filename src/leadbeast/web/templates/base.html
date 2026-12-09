@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}LeadBeast{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', path='/css/leadbeast.css') }}">
   <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">
-      <span class="brand-icon">🐲</span>
+    <a href="/" class="brand" style="text-decoration:none;">
+      <span class="brand-icon">🦅</span>
       <span class="brand-name">LeadBeast</span>
-    </div>
+    </a>
 
-    <nav>
+    <nav style="display:flex; flex-direction:column; gap:0.1rem;">
       <div class="section-label">Set up</div>
       <a href="/campaigns/new" class="nav-link">Campaign Studio</a>
       <a href="/campaigns" class="nav-link">All campaigns</a>
@@ -25,7 +28,10 @@
       <a href="/map" class="nav-link">Map targeting</a>
 
       <div class="section-label">Reach and win</div>
-      <a href="/dialer" class="nav-link">Dialer board</a>
+      <a href="/dialer" class="nav-link">
+        Dialer board
+        <span class="badge badge-new">New</span>
+      </a>
       <a href="/opportunities?view=reports" class="nav-link">Visibility reports</a>
 
       <div class="section-label">Learn</div>
@@ -41,6 +47,11 @@
       <a href="/sources" class="nav-link">Sources, cost, accuracy</a>
       <a href="/research" class="nav-link">Research tasks</a>
     </nav>
+
+    <div class="sidebar-pack">
+      <div class="pack-title">Visibility Gap pack</div>
+      <div class="pack-meta">Offer: audit and fix plan, 1 to 25 people</div>
+    </div>
   </aside>
 
   <main class="content">

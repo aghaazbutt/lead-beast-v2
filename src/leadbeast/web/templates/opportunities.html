@@ -1,21 +1,75 @@
 {% extends "base.html" %}
 {% block title %}Opportunities — LeadBeast{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Opportunities
+
+<!-- Page header with action row (mockup: Opportunities title + subtitle + right action group) -->
+<div class="page-header flex flex-between flex-center" style="gap:1rem; flex-wrap:wrap; margin-bottom:1rem;">
+  <div>
+    <h1>Opportunities</h1>
+    <p class="subtitle">Ranked by chance of paying. Backed by score_snapshot.</p>
+  </div>
+  <div class="flex gap-sm" style="flex-wrap:wrap;">
     {% if active_campaign_name %}
-      <small class="muted" style="font-weight:400; font-size:0.85rem;">· filtered by campaign <strong>{{ active_campaign_name }}</strong></small>
+    <span class="status-pill info" style="align-self:center;">Campaign: {{ active_campaign_name }}</span>
     {% endif %}
-  </h1>
-  <p class="subtitle">Ranked by chance of paying. Backed by score_snapshot.</p>
+    <a class="btn secondary" href="/opportunities.csv">⬇ Export (CSV)</a>
+    <a class="btn danger" href="/alerts">⚠ Panic button</a>
+    <a class="btn" href="/campaigns/new">+ New campaign</a>
+  </div>
 </div>
 
-<!-- Filter bar -->
-<div class="card">
-  <form method="get" action="/opportunities" style="display:grid; grid-template-columns: 2fr 1fr 1fr auto auto; gap:0.5rem; align-items:end;">
-    <div>
-      <label style="font-size:0.78rem; color:var(--text-muted);">Campaign</label>
-      <select name="campaign" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px;">
+<!-- Stat cards (mockup: 4-5 tall numbers) -->
+<div class="stat-row">
+  <div class="stat-card">
+    <label>Businesses discovered</label>
+    <span class="stat-value">{{ stats.businesses }}</span>
+  </div>
+  <div class="stat-card">
+    <label>Scored</label>
+    <span class="stat-value">{{ stats.scored }}</span>
+  </div>
+  <div class="stat-card">
+    <label>Waiting to process</label>
+    <span class="stat-value" style="color:var(--warning);">{{ unprocessed or 0 }}</span>
+  </div>
+  <div class="stat-card">
+    <label>Class A + B</label>
+    <span class="stat-value">{{ stats.class_a_b }}</span>
+  </div>
+</div>
+
+{% if unprocessed and unprocessed > 0 %}
+<div class="card card-accent flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem;">
+  <div>
+    <h2 class="mt-0">{{ unprocessed }} businesses waiting to be processed</h2>
+    <p class="muted mt-0" style="margin-bottom:0;">
+      They've been discovered but need the ~25 detectors to run before they can be scored and ranked.
+    </p>
+  </div>
+  <form method="post" action="/campaigns/process-all" style="margin:0;">
+    <button class="btn" type="submit">⚙️ Process all {{ unprocessed }} now</button>
+  </form>
+</div>
+{% endif %}
+
+<!-- Class filter chips (All / A / B / C / Review) matching mockup -->
+<div class="card" style="padding:1rem 1.25rem;">
+  <div class="flex flex-between flex-center gap-md" style="flex-wrap:wrap;">
+    <div class="chip-row">
+      {% set base_q = '?' ~ ('campaign=' ~ active_campaign_id if active_campaign_id else '') %}
+      <a class="chip {% if not active_cls %}active{% endif %}"
+         href="/opportunities{{ base_q }}">All</a>
+      <a class="chip {% if active_cls == 'A' %}active{% endif %}"
+         href="/opportunities?cls=A{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class A</a>
+      <a class="chip {% if active_cls == 'B' %}active{% endif %}"
+         href="/opportunities?cls=B{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class B</a>
+      <a class="chip {% if active_cls == 'C' %}active{% endif %}"
+         href="/opportunities?cls=C{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class C</a>
+      <a class="chip {% if active_cls == 'review' %}active{% endif %}"
+         href="/opportunities?cls=review{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Review</a>
+    </div>
+    <form method="get" action="/opportunities" class="flex gap-sm" style="align-items:center;">
+      <select name="campaign" style="padding:0.4rem 0.7rem; min-width:200px;">
         <option value="">All campaigns</option>
         {% for c in campaigns_for_dropdown %}
         <option value="{{ c.id }}" {% if c.id == active_campaign_id %}selected{% endif %}>
@@ -23,99 +77,53 @@
         </option>
         {% endfor %}
       </select>
-    </div>
-    <div>
-      <label style="font-size:0.78rem; color:var(--text-muted);">Class</label>
-      <select name="cls" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px;">
-        <option value="">Any</option>
-        <option value="A" {% if active_cls == 'A' %}selected{% endif %}>A — go now</option>
-        <option value="B" {% if active_cls == 'B' %}selected{% endif %}>B — strong</option>
-        <option value="C" {% if active_cls == 'C' %}selected{% endif %}>C — maybe</option>
-        <option value="D" {% if active_cls == 'D' %}selected{% endif %}>D — skip</option>
-        <option value="review" {% if active_cls == 'review' %}selected{% endif %}>Review</option>
-      </select>
-    </div>
-    <div>
-      <label style="font-size:0.78rem; color:var(--text-muted);">Gap type</label>
-      <input type="text" name="gap" value="{{ active_gap }}" placeholder="e.g. invisible"
-             style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px;">
-    </div>
-    <div>
-      <button class="btn" type="submit" style="padding:8px 14px;">Apply</button>
-    </div>
-    <div>
-      {% if active_campaign_id or active_cls or active_gap %}
-      <a class="btn secondary" href="/opportunities" style="padding:8px 14px;">Clear</a>
-      {% endif %}
-    </div>
-  </form>
-</div>
-
-<div class="stat-row">
-  <div class="stat-card"><label>Businesses discovered</label><span class="stat-value">{{ stats.businesses }}</span></div>
-  <div class="stat-card"><label>Scored</label><span class="stat-value">{{ stats.scored }}</span></div>
-  <div class="stat-card"><label>Waiting to process</label><span class="stat-value" style="color:#8A5F17;">{{ unprocessed or 0 }}</span></div>
-  <div class="stat-card"><label>Class A + B</label><span class="stat-value">{{ stats.class_a_b }}</span></div>
-</div>
-
-{% if unprocessed and unprocessed > 0 %}
-<div class="card" style="background:#FFF8E7; border-color:#E8D29F;">
-  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
-    <div>
-      <h2 style="margin:0;">{{ unprocessed }} businesses waiting to be processed</h2>
-      <p class="muted" style="margin:0.25rem 0 0;">
-        They've been discovered but need the ~25 detectors to run before they can be scored + ranked.
-      </p>
-    </div>
-    <form method="post" action="/campaigns/process-all" style="margin:0;">
-      <button class="btn" type="submit" style="padding:12px 24px; font-size:15px;">
-        ⚙️ Process all {{ unprocessed }} now
-      </button>
+      {% if active_cls %}<input type="hidden" name="cls" value="{{ active_cls }}">{% endif %}
+      <button class="btn secondary" type="submit" style="padding:0.4rem 0.9rem;">Apply</button>
     </form>
   </div>
 </div>
-{% endif %}
 
 {% if rows %}
-<div class="card" style="display:flex; justify-content:space-between; align-items:center;">
-  <div><strong>{{ rows|length }}</strong> scored businesses</div>
-  <div>
-    <a class="btn secondary" href="/opportunities.csv" style="padding:6px 12px; font-size:13px;">⬇ Export CSV</a>
-  </div>
-</div>
-<div class="card">
-  <table style="width:100%; border-collapse: collapse;">
+<div class="card" style="padding:0;">
+  <table class="data">
     <thead>
-      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
-        <th style="padding:8px">Business</th>
-        <th style="padding:8px">Class</th>
-        <th style="padding:8px">Score</th>
-        <th style="padding:8px">Gap</th>
-        <th style="padding:8px">Status</th>
+      <tr>
+        <th style="padding-left:1.25rem;">Business</th>
+        <th>Class</th>
+        <th>Score</th>
+        <th>Gap and offer</th>
+        <th style="padding-right:1.25rem;">Status</th>
       </tr>
     </thead>
     <tbody>
       {% for r in rows %}
-      <tr style="border-bottom: 1px solid var(--border);">
-        <td style="padding:10px"><a href="/business/{{ r.business_id }}">{{ r.name }}</a><br>
-          <small class="muted">{{ r.trade or "—" }} · {{ r.size_band }}</small></td>
-        <td style="padding:10px">
-          <span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span>
+      <tr>
+        <td style="padding-left:1.25rem;">
+          <strong><a href="/business/{{ r.business_id }}">{{ r.name }}</a></strong><br>
+          <small class="muted">{{ r.trade or "—" }} · {{ r.size_band }}</small>
         </td>
-        <td style="padding:10px"><strong>{{ "%.1f"|format(r.total) }}</strong></td>
-        <td style="padding:10px">{{ r.gap_summary }}</td>
-        <td style="padding:10px">{{ r.status }}</td>
+        <td><span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span></td>
+        <td><span class="num" style="font-size:1rem;">{{ "%.1f"|format(r.total) }}</span></td>
+        <td style="max-width:280px;">{{ r.gap_summary }}</td>
+        <td style="padding-right:1.25rem;">
+          {% if r.status == 'needs_review' %}<span class="status-pill warn">Review required</span>
+          {% elif r.status == 'approved' %}<span class="status-pill ok">Ready to approve</span>
+          {% elif r.status == 'contacted' %}<span class="status-pill info">Contacted</span>
+          {% elif r.status == 'rejected' %}<span class="status-pill alert">Rejected</span>
+          {% elif r.status == 'won' %}<span class="status-pill ok">Won</span>
+          {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% else %}
-<div class="card" style="text-align:center; padding:2rem;">
-  <h2 style="margin-top:0;">No scored businesses yet</h2>
+<div class="card" style="text-align:center; padding:3rem 1rem;">
+  <h2 class="mt-0">No scored businesses yet</h2>
   <p class="muted">Start by discovering businesses in a city — pick a trade and a location, and LeadBeast does the rest.</p>
-  <p style="margin-top:1rem;">
-    <a class="btn" href="/campaigns/new" style="font-size:16px; padding:12px 24px;">🔍 Start a campaign</a>
+  <p class="mt-md">
+    <a class="btn" href="/campaigns/new">🔍 Start a campaign</a>
     <a class="btn secondary" href="/map" style="margin-left:0.5rem;">Open the map</a>
   </p>
 </div>
