@@ -190,6 +190,15 @@ async def campaigns_delete(request: Request, campaign_id: str) -> HTMLResponse:
 
 @app.get("/campaigns/{campaign_id}", response_class=HTMLResponse)
 async def campaigns_detail_page(request: Request, campaign_id: str) -> HTMLResponse:
+    # Static paths under /campaigns/* (new, discover, process, process-all) are
+    # declared below this handler — route order means starlette would match
+    # them here first. Delegate the static ones inline.
+    if campaign_id == "new":
+        from leadbeast.sources.trades import known_trades
+        return templates.TemplateResponse(
+            request, "campaign_studio.html",
+            {"trades": known_trades()},
+        )
     from leadbeast.api.campaigns import campaign_detail
     data: dict | None = None
     try:
