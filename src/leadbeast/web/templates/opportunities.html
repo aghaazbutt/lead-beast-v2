@@ -41,8 +41,13 @@
   </table>
 </div>
 {% else %}
-<div class="card">
-  <p class="muted">No scored businesses yet. Run <code>uv run leadbeast pipeline run --lat 42.6526 --lng -73.7562 --radius-km 5</code> to discover and score businesses in Albany, NY.</p>
+<div class="card" style="text-align:center; padding:2rem;">
+  <h2 style="margin-top:0;">No scored businesses yet</h2>
+  <p class="muted">Start by discovering businesses in a city — pick a trade and a location, and LeadBeast does the rest.</p>
+  <p style="margin-top:1rem;">
+    <a class="btn" href="/campaigns/new" style="font-size:16px; padding:12px 24px;">🔍 Start a campaign</a>
+    <a class="btn secondary" href="/map" style="margin-left:0.5rem;">Open the map</a>
+  </p>
 </div>
 {% endif %}
 {% endblock %}

@@ -204,9 +204,11 @@ async def map_targeting(
                 )
         except Exception as e:
             logger.warning("map.radius_error", error=str(e))
+    from leadbeast.sources.trades import known_trades
     return templates.TemplateResponse(
         request, "map_targeting.html",
-        {"lat": lat, "lng": lng, "radius_km": radius_km, "results": results},
+        {"lat": lat, "lng": lng, "radius_km": radius_km,
+         "results": results, "trades": known_trades(), "area": None},
     )
 
 
