@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = Field(default=SecretStr(""))
     gemini_model: str = Field(default="gemini-flash-lite-latest")
 
+    # Google Places (hybrid discovery fallback)
+    google_places_api_key: SecretStr = Field(default=SecretStr(""))
+    google_places_cost_per_call_cents: int = Field(
+        default=3, description="Rounded Nearby Search cost in cents (~$0.032/call)"
+    )
+
     # Panic Alerts / notifications
     ntfy_url: str = Field(default="http://ntfy:80")
     ntfy_topic: str = Field(default="leadbeast-alerts")

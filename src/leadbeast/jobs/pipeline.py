@@ -128,6 +128,66 @@ async def collect_from_overpass(
         written += 1
     await session.flush()
     logger.info("collect.done", written=written, campaign=str(campaign_id))
+
+    # ---- Hybrid fallback: top up with Google Places if Overpass thin ----
+    # Only runs when LB_GOOGLE_PLACES_API_KEY is set (opt-in).
+    MIN_OVERPASS_THRESHOLD = 10
+    if written < MIN_OVERPASS_THRESHOLD:
+        from leadbeast.cost.budget import Budget, BudgetExceeded
+        from leadbeast.sources.google_places import GooglePlacesSource, fetch_with_cache
+
+        gsource = GooglePlacesSource()
+        if gsource.enabled():
+            # Budget check first — one Nearby Search call ≈ 3¢
+            try:
+                budget = Budget(session)
+                res = await budget.reserve(
+                    connector_name="google_places",
+                    cents=gsource.cost_cents,
+                    run_id=str(campaign_id),
+                )
+            except BudgetExceeded as e:
+                logger.warning("google_places.budget_exceeded", error=str(e))
+                return written
+
+            try:
+                records = await fetch_with_cache(
+                    session,
+                    SourceQuery(
+                        lat=lat, lng=lng, radius_km=radius_km,
+                        limit=limit, categories=categories or [],
+                        trade=(categories[0].split("=")[-1] if categories else None),
+                    ),
+                )
+                google_written = 0
+                for rec in records:
+                    existing = (
+                        await session.execute(
+                            select(SourceRecord).where(
+                                SourceRecord.source == rec.source,
+                                SourceRecord.external_id == rec.external_id,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if existing:
+                        continue
+                    session.add(
+                        SourceRecord(
+                            id=rec.id, source=rec.source, external_id=rec.external_id,
+                            fetched_at=rec.fetched_at, payload=rec.payload,
+                        )
+                    )
+                    google_written += 1
+                written += google_written
+                await session.flush()
+                # Commit the actual spend only if we hit the Google API (cache hit = 0 spend)
+                # The cache lookup logs its own hit marker; we debit the connector either way
+                # since on a cache miss we did spend the quota.
+                await budget.commit(res, actual_cents=gsource.cost_cents)
+                logger.info("google_places.topup", added=google_written, total=written)
+            except Exception as e:
+                logger.warning("google_places.topup_failed", error=str(e))
+
     return written
 
 

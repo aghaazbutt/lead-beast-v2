@@ -18,7 +18,48 @@
              border: 0; border-radius: 8px; font-weight: 600; font-size: 15px;
              cursor: pointer; }
   .run-btn:hover { background: var(--primary-hover); }
+  .run-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+  /* Loading overlay */
+  .loading-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(31, 42, 36, 0.78);
+    z-index: 2000;
+    align-items: center; justify-content: center;
+    backdrop-filter: blur(3px);
+  }
+  .loading-overlay.active { display: flex; }
+  .loading-card {
+    background: var(--surface); padding: 2rem 2.5rem; border-radius: 12px;
+    text-align: center; max-width: 440px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+  }
+  .spinner {
+    width: 48px; height: 48px; margin: 0 auto 1rem;
+    border: 4px solid var(--border); border-top-color: var(--primary);
+    border-radius: 50%; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-steps { text-align: left; color: var(--text-muted); font-size: 0.9rem; margin-top: 1rem; }
+  .loading-steps li { padding: 4px 0; }
+  .loading-steps li.active { color: var(--primary); font-weight: 600; }
 </style>
+
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-card">
+    <div class="spinner"></div>
+    <h2 style="margin: 0 0 0.5rem 0;">Discovering businesses…</h2>
+    <p class="muted" style="margin: 0;">This usually takes 10-30 seconds. Please don't close the page.</p>
+    <ul class="loading-steps" id="loadingSteps">
+      <li id="step1" class="active">⚙️ Geocoding the area</li>
+      <li id="step2">📍 Querying Overpass (OpenStreetMap)</li>
+      <li id="step3">🌐 Topping up from Google Places if needed</li>
+      <li id="step4">🔗 Resolving business identities (dedupe)</li>
+      <li id="step5">✅ Rendering the list</li>
+    </ul>
+  </div>
+</div>
 
 <div class="page-header">
   <h1>Campaign Studio</h1>
@@ -32,8 +73,12 @@
       <div>
         <label class="field" for="trade">Trade / business type</label>
         <select name="trade" id="trade" required>
+          <option value="local_services">🌐 All business types (mixed local services)</option>
+          <option disabled>──────── Trades ────────</option>
           {% for t in trades %}
+          {% if t != "local_services" %}
           <option value="{{ t }}" {% if t == "hvac" %}selected{% endif %}>{{ t.replace("_", " ")|title }}</option>
+          {% endif %}
           {% endfor %}
         </select>
       </div>
@@ -143,5 +188,24 @@
   }
   radiusInput.addEventListener('change', drawRadius);
   map.on('click', drawRadius);
+
+  // --- Loading overlay + step-by-step progress ---
+  const form = document.getElementById('campaignForm');
+  const overlay = document.getElementById('loadingOverlay');
+  const steps = ['step1','step2','step3','step4','step5'];
+  let stepIdx = 0, stepTimer = null;
+  function advanceStep() {
+    steps.forEach(id => document.getElementById(id).classList.remove('active'));
+    stepIdx = Math.min(stepIdx + 1, steps.length - 1);
+    const el = document.getElementById(steps[stepIdx]);
+    if (el) el.classList.add('active');
+  }
+  form.addEventListener('submit', () => {
+    overlay.classList.add('active');
+    // Disable buttons to prevent double-submit
+    form.querySelectorAll('button').forEach(b => b.disabled = true);
+    // Advance the step indicator every 4s so the user sees activity
+    stepTimer = setInterval(advanceStep, 4000);
+  });
 </script>
 {% endblock %}

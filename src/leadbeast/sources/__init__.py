@@ -8,6 +8,7 @@ from leadbeast.sources.base import BaseSource, SourceQuery, SourceRecord
 from leadbeast.sources.company_site import CompanySiteSource
 from leadbeast.sources.crt_sh import CrtShSource
 from leadbeast.sources.google_news import GoogleNewsSource
+from leadbeast.sources.google_places import GooglePlacesSource, fetch_with_cache
 from leadbeast.sources.manual_directory import ManualDirectoryAdapter, known_manual_sources
 from leadbeast.sources.overpass import OverpassSource
 from leadbeast.sources.pagespeed import PageSpeedSource
@@ -44,6 +45,7 @@ __all__ = [
     "CompanySiteSource",
     "CrtShSource",
     "GoogleNewsSource",
+    "GooglePlacesSource",
     "ManualDirectoryAdapter",
     "OverpassSource",
     "PageSpeedSource",
@@ -55,6 +57,7 @@ __all__ = [
     "SourceRecord",
     "UsaSpendingSource",
     "WaybackSource",
+    "fetch_with_cache",
     "get_adapter",
     "known_manual_sources",
 ]

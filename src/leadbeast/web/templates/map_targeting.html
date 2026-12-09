@@ -16,9 +16,13 @@
 
 <div class="card">
   <div class="toolbar">
-    <div>
-      <label for="search">Search an address</label>
-      <input type="text" id="search" placeholder="Albany, NY" value="{{ area or 'Albany, NY' }}">
+    <div style="position:relative;">
+      <label for="search">📍 Type a city, address, or ZIP</label>
+      <input type="text" id="search" placeholder="e.g. Albany, NY or 90210"
+             value="{{ area or 'Albany, NY' }}" autocomplete="off">
+      <div id="suggestions" style="display:none; position:absolute; top:100%; left:0; right:0;
+           background:white; border:1px solid var(--border); border-radius:6px;
+           max-height:200px; overflow-y:auto; z-index:1000; margin-top:2px;"></div>
     </div>
     <div>
       <label for="radius">Radius (km)</label>
@@ -27,20 +31,22 @@
     <div>
       <label for="trade">Filter by trade</label>
       <select id="trade">
-        <option value="">All</option>
+        <option value="">All trades</option>
         {% for t in trades %}
         <option value="{{ t }}">{{ t.replace("_", " ")|title }}</option>
         {% endfor %}
       </select>
     </div>
     <div>
-      <button class="btn" onclick="searchAndLoad()">Find businesses</button>
+      <button class="btn" onclick="searchAndLoad()" id="findBtn">🔍 Find</button>
     </div>
   </div>
 
   <div id="map"></div>
 
-  <div id="resultCount" class="muted" style="margin-top: 0.75rem;">Click to pin, drag to pan, scroll to zoom.</div>
+  <div id="resultCount" class="muted" style="margin-top: 0.75rem;">
+    Click the map to pin a location, drag to pan, scroll to zoom. Or type an address above and press Enter.
+  </div>
 </div>
 
 <div class="card" id="listCard" style="display:none;">
@@ -74,13 +80,17 @@
   }
 
   async function searchAndLoad() {
+    const btn = document.getElementById('findBtn');
     const q = document.getElementById('search').value.trim();
     const radius = parseFloat(document.getElementById('radius').value) || 5;
-    if (q) {
-      const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
-      const d = await r.json();
-      if (d.found) { center = [d.lat, d.lng]; map.setView(center, 12); }
-    }
+    btn.disabled = true; btn.textContent = '…';
+    try {
+      if (q) {
+        const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
+        const d = await r.json();
+        if (d.found) { center = [d.lat, d.lng]; map.setView(center, 12); }
+        else alert(`Couldn't find "${q}" — try a more specific address.`);
+      }
     if (!center) center = DEFAULT_CENTER;
     if (pinMarker) pinMarker.remove();
     pinMarker = L.marker(center, { icon: L.divIcon({
@@ -89,7 +99,43 @@
     if (radiusCircle) radiusCircle.remove();
     radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
     await loadBusinesses(center[0], center[1], radius);
+    } finally {
+      btn.disabled = false; btn.textContent = '🔍 Find';
+    }
   }
+
+  // Press Enter in the search box to run the search.
+  document.getElementById('search').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); searchAndLoad(); }
+  });
+
+  // Debounced autocomplete via /geocode.
+  const searchInput = document.getElementById('search');
+  const suggestions = document.getElementById('suggestions');
+  let acTimer = null;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(acTimer);
+    acTimer = setTimeout(async () => {
+      const q = searchInput.value.trim();
+      if (q.length < 3) { suggestions.style.display = 'none'; return; }
+      try {
+        const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
+        const d = await r.json();
+        if (d.found) {
+          suggestions.innerHTML = `<div style="padding:8px 12px; cursor:pointer;"
+               onclick="document.getElementById('search').value=\`${d.label.replace(/`/g, '')}\`; document.getElementById('suggestions').style.display='none'; searchAndLoad();">
+               📍 ${d.label}</div>`;
+          suggestions.style.display = 'block';
+        } else {
+          suggestions.style.display = 'none';
+        }
+      } catch (e) { suggestions.style.display = 'none'; }
+    }, 400);
+  });
+  document.addEventListener('click', (e) => {
+    if (!suggestions.contains(e.target) && e.target !== searchInput)
+      suggestions.style.display = 'none';
+  });
 
   async function loadBusinesses(lat, lng, radius_km) {
     const trade = document.getElementById('trade').value;
