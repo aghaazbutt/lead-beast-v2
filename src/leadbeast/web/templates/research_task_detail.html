@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}{{ task.source_name }} research for {{ task.business_name }} — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <a href="/research" class="muted">&larr; Back to research queue</a>
+  <h1>{{ task.source_name }} research</h1>
+  <p class="subtitle">
+    Business: <strong><a href="/business/{{ task.business_id }}">{{ task.business_name }}</a></strong>
+    {% if task.business_trade %} · {{ task.business_trade }}{% endif %}
+  </p>
+</div>
+
+<div class="card">
+  <h2>Instruction</h2>
+  <p style="font-size:1.05rem; line-height:1.6;">{{ task.instruction }}</p>
+
+  <h3 style="margin-top:1.5rem;">Open the source</h3>
+  <p>
+    <a href="{{ task.url }}" target="_blank" class="btn" style="font-size:16px; padding:12px 20px;">
+      🔗 Open {{ task.source_name }} in a new tab →
+    </a>
+  </p>
+  <p class="muted" style="font-size:0.85rem; margin-top:0.5rem; word-break:break-all;">
+    URL: <code>{{ task.url }}</code>
+  </p>
+
+  <h3 style="margin-top:1.5rem;">Feeds signal</h3>
+  <p><code>{{ task.feeds_signal }}</code> — this finding becomes a <code>manually_verified</code> or <code>inferred</code> evidence event on the business's record and will be used by scoring.</p>
+</div>
+
+{% if task.status == 'pending' %}
+<form method="post" action="/research/{{ task.id }}/submit">
+<div class="card">
+  <h2>Record your finding</h2>
+
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Outcome</label>
+      <select name="outcome" required style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+        <option value="verified">Verified — fact confirmed from the source</option>
+        <option value="estimated">Estimated — approximate value from the source</option>
+        <option value="not_observed">Not observed — looked and did not find</option>
+        <option value="unknown">Unknown — could not look (blocked / unavailable)</option>
+        <option value="requires_client_authorization">Requires client authorization</option>
+        <option value="restricted_do_not_store">Restricted — do not store</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:0.85rem; color:var(--text-muted);">Confidence</label>
+      <select name="confidence" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+        <option value="high">High — direct quote from source</option>
+        <option value="medium" selected>Medium — inferred from source</option>
+        <option value="low">Low — rough estimate</option>
+      </select>
+    </div>
+  </div>
+
+  <div style="margin-top:1rem;">
+    <label style="font-size:0.85rem; color:var(--text-muted);">What did you find?</label>
+    <textarea name="value" required rows="3" placeholder="e.g. 'BBB rating A+, 2 complaints in 2024, accredited since 2015'"
+              style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;"></textarea>
+  </div>
+
+  <div style="margin-top:1rem;">
+    <label style="font-size:0.85rem; color:var(--text-muted);">Source URL (the exact page where you saw the finding)</label>
+    <input name="source_url" required type="url" value="{{ task.url }}"
+           style="width:100%; padding:10px; border:1px solid var(--border); border-radius:6px;">
+  </div>
+
+  <p style="margin-top:1.5rem;">
+    <button class="btn" type="submit" style="font-size:15px; padding:12px 20px;">✅ Submit finding</button>
+    <a class="btn secondary" href="/research" style="margin-left:0.5rem;">Cancel</a>
+  </p>
+</div>
+</form>
+{% else %}
+<div class="card">
+  <h2>✓ Completed</h2>
+  <table style="width:100%;">
+    <tr><td style="padding:6px; color:var(--text-muted); width:160px;">Outcome</td><td style="padding:6px;"><strong>{{ task.outcome }}</strong></td></tr>
+    <tr><td style="padding:6px; color:var(--text-muted);">Value recorded</td><td style="padding:6px;">{{ task.evidence.value }}</td></tr>
+    <tr><td style="padding:6px; color:var(--text-muted);">Source URL</td><td style="padding:6px;"><a href="{{ task.evidence.source_url }}" target="_blank">{{ task.evidence.source_url }}</a></td></tr>
+    <tr><td style="padding:6px; color:var(--text-muted);">Confidence</td><td style="padding:6px;">{{ task.evidence.confidence }}</td></tr>
+    <tr><td style="padding:6px; color:var(--text-muted);">Completed at</td><td style="padding:6px;">{{ task.completed_at.strftime("%Y-%m-%d %H:%M UTC") if task.completed_at else "—" }}</td></tr>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

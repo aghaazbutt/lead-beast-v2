@@ -1,11 +1,74 @@
 {% extends "base.html" %}
-{% block title %}Research Tasks — LeadBeast{% endblock %}
+{% block title %}Research tasks — LeadBeast{% endblock %}
 {% block content %}
 <div class="page-header">
   <h1>Research tasks</h1>
-  <p class="subtitle">Manual-only sources create tasks with direct source links and clear instructions.</p>
+  <p class="subtitle">
+    Manual-only sources (Yelp, Yellow Pages, BBB, LinkedIn, Facebook, Meta Ads) need a human.
+    Open the link, record what you see, submit — the finding becomes evidence that feeds scoring.
+  </p>
 </div>
+
+<div class="stat-row">
+  <div class="stat-card"><label>Pending</label><span class="stat-value">{{ counts.pending or 0 }}</span></div>
+  <div class="stat-card"><label>Completed</label><span class="stat-value">{{ counts.completed or 0 }}</span></div>
+  <div class="stat-card"><label>Total</label><span class="stat-value">{{ counts.pending|default(0) + counts.completed|default(0) + counts.assigned|default(0) }}</span></div>
+</div>
+
 <div class="card">
-  <p class="muted">Human Research Queue — pending list + task detail + evidence submission form + outcome picker (Verified / Estimated / Not observed / Unknown / Requires client authorization / Restricted — do not store).</p>
+  <h2>
+    Open tasks
+    <span style="float:right; font-size:0.85rem; font-weight:normal;">
+      <a href="/research">Pending</a> ·
+      <a href="/research?status=completed">Completed</a> ·
+      <a href="/research?status=">All</a>
+    </span>
+  </h2>
+  {% if tasks %}
+  <table style="width:100%; border-collapse: collapse;">
+    <thead>
+      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
+        <th style="padding:8px">Business</th>
+        <th style="padding:8px">Source</th>
+        <th style="padding:8px">Instruction</th>
+        <th style="padding:8px">Status</th>
+        <th style="padding:8px">Age</th>
+        <th style="padding:8px"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in tasks %}
+      <tr style="border-bottom: 1px solid var(--border);">
+        <td style="padding:8px">
+          <strong><a href="/business/{{ t.business_id }}">{{ t.business_name }}</a></strong>
+        </td>
+        <td style="padding:8px">
+          <span class="badge badge-class-b">{{ t.source_id }}</span><br>
+          <small class="muted">{{ t.source_name }}</small>
+        </td>
+        <td style="padding:8px; max-width:400px;">{{ t.instruction[:140] }}{% if t.instruction|length > 140 %}…{% endif %}</td>
+        <td style="padding:8px">
+          {% if t.status == 'pending' %}<span class="badge badge-class-c">Pending</span>
+          {% elif t.status == 'completed' %}<span class="badge badge-class-a">{{ t.outcome or 'Done' }}</span>
+          {% else %}<span class="badge badge-class-d">{{ t.status }}</span>{% endif %}
+        </td>
+        <td style="padding:8px" class="muted">{{ t.created_at.strftime("%b %d") }}</td>
+        <td style="padding:8px">
+          <a class="btn" href="/research/{{ t.id }}" style="padding:4px 10px; font-size:13px;">Open →</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div style="text-align:center; padding:2rem;">
+    <h2 style="margin-top:0;">No {{ status or 'pending' }} tasks</h2>
+    <p class="muted">
+      Tasks get created automatically when you discover businesses — one per manual source
+      (Yelp, Yellow Pages, BBB, LinkedIn, Facebook) per business.
+    </p>
+    <p><a class="btn" href="/campaigns/new">Start a campaign</a></p>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

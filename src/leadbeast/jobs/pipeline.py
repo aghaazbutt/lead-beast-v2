@@ -522,21 +522,39 @@ async def discover_only(
     radius_km: float,
     limit: int = 30,
     categories: list[str] | None = None,
+    create_research_tasks: bool = True,
+    area_label: str | None = None,
 ) -> tuple[int, int, int, list[UUID]]:
-    """Stage 1 only: collect + resolve identities. Returns
-    (source_records, new_businesses, merged, created_business_ids)."""
+    """Stage 1 only: collect + resolve identities. Also creates manual-source
+    research tasks per new business (Yelp, Yellow Pages, BBB, LinkedIn, Facebook).
+    """
     source_records = await collect_from_overpass(
         session, campaign_id=campaign_id, lat=lat, lng=lng,
         radius_km=radius_km, limit=limit, categories=categories,
     )
     new_biz, merged = await resolve_identities(session)
-    # The newly created businesses are the ones with no score_snapshot yet.
     unscored = (
         await session.execute(
             select(Business.id).outerjoin(ScoreSnapshot, ScoreSnapshot.business_id == Business.id)
             .where(ScoreSnapshot.id.is_(None))
         )
     ).scalars().all()
+
+    # Create research tasks for each newly discovered business so a human
+    # can enrich them from Yelp/YP/BBB/LinkedIn/Facebook.
+    if create_research_tasks and unscored:
+        from leadbeast.research.tasks import create_tasks_for_business
+        for bid in unscored:
+            biz = await session.get(Business, bid)
+            if biz is None:
+                continue
+            await create_tasks_for_business(
+                session, business_id=bid,
+                name=biz.canonical_name,
+                trade=biz.trade,
+                area=area_label,
+            )
+
     return source_records, new_biz, merged, list(unscored)
 
 

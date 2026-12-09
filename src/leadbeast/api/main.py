@@ -105,6 +105,52 @@ async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
     )
 
 
+@app.post("/business/{business_id}/process", response_class=HTMLResponse)
+async def business_process(request: Request, business_id: str) -> HTMLResponse:
+    """Run detectors + score + audit for a single business from its 360 page."""
+    from pathlib import Path
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Campaign, Offer, Pack as PackRow
+    from leadbeast.jobs.pipeline import process_business
+    from leadbeast.packs.loader import load_pack
+    try:
+        biz_uuid = UUID(business_id)
+        pack_spec = load_pack(Path("packs/visibility_gap"))
+        async with session_scope() as s:
+            # Find or create a default "on-demand" campaign
+            offer = (await s.execute(select(Offer))).scalars().first()
+            if offer is None:
+                offer = Offer(
+                    name="Visibility audit and fix",
+                    monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
+                )
+                s.add(offer); await s.flush()
+            pack_row = (await s.execute(
+                select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+            )).scalar_one_or_none()
+            if pack_row is None:
+                raise RuntimeError("pack not seeded")
+            campaign = (await s.execute(
+                select(Campaign).where(Campaign.name == "on-demand").limit(1)
+            )).scalar_one_or_none()
+            if campaign is None:
+                campaign = Campaign(
+                    id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
+                    name="on-demand", area="any", size_min=1, size_max=25,
+                    status="running",
+                )
+                s.add(campaign); await s.flush()
+
+            await process_business(
+                s, business_id=biz_uuid, campaign_id=campaign.id, pack=pack_spec,
+            )
+    except Exception as e:
+        logger.warning("business_process.error", error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
 @app.get("/campaigns/new", response_class=HTMLResponse)
 async def campaign_new(request: Request) -> HTMLResponse:
     from leadbeast.sources.trades import known_trades
@@ -180,6 +226,7 @@ async def campaign_discover(
                 s, campaign_id=campaign.id,
                 lat=final_lat, lng=final_lng,
                 radius_km=radius_km, limit=limit, categories=filters,
+                area_label=area or None,
             )
             campaign.status = "discovered"
 

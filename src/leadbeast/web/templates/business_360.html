@@ -17,6 +17,22 @@
   {% endif %}
 </div>
 
+{% if not snapshot %}
+<div class="card" style="text-align:center; padding:2rem; background:#FFF8E7; border-color:#E8D29F;">
+  <h2 style="margin-top:0;">This business hasn't been processed yet</h2>
+  <p class="muted">
+    We know this business exists (discovered from OpenStreetMap or Google Places), but the detectors
+    haven't run yet. Processing runs ~25 detectors — website quality, SSL, schema, social links,
+    marketing stack, listing claim, operating style — and produces a score + audit.
+  </p>
+  <form method="post" action="/business/{{ business_id }}/process" style="display:inline-block;">
+    <button class="btn" type="submit" style="font-size:16px; padding:12px 24px;">
+      ⚙️ Process this business now (~15 sec)
+    </button>
+  </form>
+</div>
+{% endif %}
+
 {% if snapshot %}
 <div class="stat-row">
   <div class="stat-card"><label>Score</label><span class="stat-value">{{ "%.1f"|format(snapshot.total) }}</span></div>
