@@ -84,7 +84,7 @@ if ! aws --region "$REGION" rds describe-db-instances \
     --db-instance-identifier "${NAME}-db" \
     --db-instance-class db.t3.micro \
     --engine postgres \
-    --engine-version 16.4 \
+    --engine-version 16.16 \
     --master-username lb \
     --master-user-password "$RDS_PW" \
     --allocated-storage 20 \
@@ -106,8 +106,19 @@ else
 fi
 
 echo "[6/7] EC2 instance"
+# Prefer SSM (needs ssm:GetParameter); fall back to describe-images on failure.
 AMI=$(aws --region "$REGION" ssm get-parameter --name "$AMI_SSM" \
-  --query 'Parameter.Value' --output text)
+  --query 'Parameter.Value' --output text 2>/dev/null || true)
+if [ -z "$AMI" ] || [ "$AMI" = "None" ]; then
+  echo "  SSM denied; querying Canonical AMIs directly"
+  AMI=$(aws --region "$REGION" ec2 describe-images \
+    --owners 099720109477 \
+    --filters "Name=name,Values=ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*" \
+              "Name=state,Values=available" \
+    --query 'sort_by(Images, &CreationDate)[-1].ImageId' \
+    --output text)
+fi
+echo "  AMI: $AMI"
 EXISTING=$(aws --region "$REGION" ec2 describe-instances \
   --filters "Name=tag:Name,Values=${NAME}-app" "Name=instance-state-name,Values=running,pending,stopped" \
   --query 'Reservations[0].Instances[0].InstanceId' --output text 2>/dev/null || echo None)
@@ -115,7 +126,7 @@ if [ "$EXISTING" = "None" ] || [ -z "$EXISTING" ]; then
   USERDATA_B64=$(base64 -w0 deploy/aws/userdata.sh)
   INSTANCE=$(aws --region "$REGION" ec2 run-instances \
     --image-id "$AMI" \
-    --instance-type t2.micro \
+    --instance-type t3.micro \
     --key-name "${NAME}-key" \
     --security-group-ids "$EC2_SG" \
     --subnet-id "$SUBNET_FIRST" \
