@@ -109,28 +109,66 @@
     if (e.key === 'Enter') { e.preventDefault(); searchAndLoad(); }
   });
 
-  // Debounced autocomplete via /geocode.
+  // Multi-result autocomplete: Google Places → Nominatim fallback.
   const searchInput = document.getElementById('search');
   const suggestions = document.getElementById('suggestions');
   let acTimer = null;
+
+  function pickSuggestion(p) {
+    searchInput.value = p.label;
+    suggestions.style.display = 'none';
+    // Google predictions carry place_id → fetch lat/lng via /places/details.
+    // Nominatim fallback carries lat/lng inline.
+    if (p.source === 'google' && p.place_id) {
+      fetch(`/places/details?place_id=${encodeURIComponent(p.place_id)}`)
+        .then(r => r.json()).then(d => {
+          if (d.found) { center = [d.lat, d.lng]; map.setView(center, 13); }
+          const radius = parseFloat(document.getElementById('radius').value) || 5;
+          if (pinMarker) pinMarker.remove();
+          pinMarker = L.marker(center).addTo(map);
+          if (radiusCircle) radiusCircle.remove();
+          radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
+          loadBusinesses(center[0], center[1], radius);
+        });
+    } else if (p.lat && p.lng) {
+      center = [p.lat, p.lng];
+      map.setView(center, 13);
+      const radius = parseFloat(document.getElementById('radius').value) || 5;
+      if (pinMarker) pinMarker.remove();
+      pinMarker = L.marker(center).addTo(map);
+      if (radiusCircle) radiusCircle.remove();
+      radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
+      loadBusinesses(center[0], center[1], radius);
+    } else {
+      searchAndLoad();
+    }
+  }
+  window.pickSuggestion = pickSuggestion;
+
   searchInput.addEventListener('input', () => {
     clearTimeout(acTimer);
     acTimer = setTimeout(async () => {
       const q = searchInput.value.trim();
-      if (q.length < 3) { suggestions.style.display = 'none'; return; }
+      if (q.length < 2) { suggestions.style.display = 'none'; return; }
       try {
-        const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
+        const r = await fetch(`/places/autocomplete?q=${encodeURIComponent(q)}`);
         const d = await r.json();
-        if (d.found) {
-          suggestions.innerHTML = `<div style="padding:8px 12px; cursor:pointer;"
-               onclick="document.getElementById('search').value=\`${d.label.replace(/`/g, '')}\`; document.getElementById('suggestions').style.display='none'; searchAndLoad();">
-               📍 ${d.label}</div>`;
-          suggestions.style.display = 'block';
-        } else {
-          suggestions.style.display = 'none';
-        }
+        const preds = d.predictions || [];
+        if (preds.length === 0) { suggestions.style.display = 'none'; return; }
+        suggestions.innerHTML = preds.map((p, i) => `
+          <div data-idx="${i}" style="padding:10px 12px; cursor:pointer; border-bottom:1px solid var(--border);"
+               onmouseover="this.style.background='#F0EDE3';"
+               onmouseout="this.style.background='white';">
+            📍 ${p.label}
+            <small style="color:var(--text-muted); float:right;">${p.source}</small>
+          </div>`).join('');
+        // Attach click handlers via dataset to avoid string escaping issues
+        [...suggestions.children].forEach((el, i) => {
+          el.addEventListener('click', () => pickSuggestion(preds[i]));
+        });
+        suggestions.style.display = 'block';
       } catch (e) { suggestions.style.display = 'none'; }
-    }, 400);
+    }, 250);
   });
   document.addEventListener('click', (e) => {
     if (!suggestions.contains(e.target) && e.target !== searchInput)

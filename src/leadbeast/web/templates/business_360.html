@@ -276,6 +276,27 @@
   {% endif %}
 </div>
 
+<!-- AI-generated insights (Groq) -->
+<div class="card" style="background:#F0EDE3;">
+  <h3 style="margin-top: 0;">🤖 Agent insights
+    <small class="muted" style="font-weight: 400; font-size: 0.75rem;">Groq</small>
+  </h3>
+  <div id="ai-insights-{{ business_id }}" hx-get="/business/{{ business_id }}/ai-insights"
+       hx-trigger="load" hx-swap="innerHTML">
+    <p class="muted" style="font-size:0.85rem;">Thinking…</p>
+  </div>
+</div>
+
+<!-- Visibility Report download -->
+<div class="card">
+  <h3 style="margin-top: 0;">Visibility Audit</h3>
+  <p class="muted" style="font-size:0.85rem; margin-top:0;">
+    A4 PDF — the deliverable you send with your pitch. Cites every finding.
+  </p>
+  <a class="btn" href="/business/{{ business_id }}/report" target="_blank" style="padding:6px 12px; font-size:13px;">👁 View HTML</a>
+  <a class="btn" href="/business/{{ business_id }}/report?format=pdf" style="padding:6px 12px; font-size:13px; margin-left: 0.25rem;">⬇ PDF</a>
+</div>
+
 {% if contacts %}
 <div class="card">
   <h3 style="margin-top: 0;">Contacts ({{ contacts|length }})</h3>

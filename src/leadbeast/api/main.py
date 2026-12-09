@@ -599,6 +599,7 @@ async def map_businesses(
 
 @app.get("/geocode")
 async def geocode_endpoint(q: str) -> JSONResponse:
+    """Legacy single-result geocode — kept for backwards compat."""
     from leadbeast.geo.geocoder import geocode
     g = await geocode(q)
     if g is None:
@@ -607,6 +608,81 @@ async def geocode_endpoint(q: str) -> JSONResponse:
         "found": True, "lat": g.lat, "lng": g.lng,
         "label": g.label, "confidence": g.confidence,
     })
+
+
+@app.get("/places/autocomplete")
+async def places_autocomplete(q: str) -> JSONResponse:
+    """Google Places Autocomplete when the key is set, Nominatim search fallback otherwise.
+
+    Returns up to 5 predictions with (label, place_id, source).
+    """
+    settings = get_settings()
+    key = settings.google_places_api_key.get_secret_value() if hasattr(settings, "google_places_api_key") else ""
+    if key and len(q) >= 2:
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                r = await client.get(
+                    "https://maps.googleapis.com/maps/api/place/autocomplete/json",
+                    params={"input": q, "types": "geocode", "key": key},
+                )
+                data = r.json()
+                predictions = [{
+                    "label": p["description"],
+                    "place_id": p["place_id"],
+                    "source": "google",
+                } for p in data.get("predictions", [])[:5]]
+                if predictions:
+                    return JSONResponse({"predictions": predictions})
+        except Exception as e:
+            logger.warning("places.autocomplete_failed", error=str(e))
+    # Fallback: Nominatim multi-result
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            r = await client.get(
+                "https://nominatim.openstreetmap.org/search",
+                params={"q": q, "format": "json", "limit": 5, "addressdetails": 0},
+                headers={"User-Agent": "LeadBeastBot/1.0 (contact)"},
+            )
+            rows = r.json()
+            predictions = [{
+                "label": row.get("display_name", ""),
+                "place_id": row.get("osm_id", ""),
+                "lat": float(row["lat"]), "lng": float(row["lon"]),
+                "source": "osm",
+            } for row in rows[:5]]
+            return JSONResponse({"predictions": predictions})
+    except Exception as e:
+        return JSONResponse({"predictions": [], "error": str(e)})
+
+
+@app.get("/places/details")
+async def places_details(place_id: str) -> JSONResponse:
+    """Resolve a Google place_id to lat/lng. Called after the user picks a suggestion."""
+    settings = get_settings()
+    key = settings.google_places_api_key.get_secret_value() if hasattr(settings, "google_places_api_key") else ""
+    if not key:
+        return JSONResponse({"found": False, "reason": "no_key"})
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.get(
+                "https://maps.googleapis.com/maps/api/place/details/json",
+                params={"place_id": place_id, "fields": "geometry,formatted_address", "key": key},
+            )
+            data = r.json()
+            res = data.get("result", {})
+            loc = (res.get("geometry") or {}).get("location") or {}
+            if not loc:
+                return JSONResponse({"found": False})
+            return JSONResponse({
+                "found": True,
+                "lat": loc["lat"], "lng": loc["lng"],
+                "label": res.get("formatted_address", ""),
+            })
+    except Exception as e:
+        return JSONResponse({"found": False, "error": str(e)})
 
 
 @app.get("/market", response_class=HTMLResponse)
@@ -707,5 +783,169 @@ async def sources(request: Request) -> HTMLResponse:
 
 
 @app.get("/research", response_class=HTMLResponse)
-async def research(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "research_tasks.html", {})
+async def research(request: Request, status: str = "pending") -> HTMLResponse:
+    from leadbeast.research.tasks import list_tasks, task_counts
+    try:
+        async with session_scope() as s:
+            tasks = await list_tasks(s, status=status or None)
+            counts = await task_counts(s)
+    except Exception as e:
+        logger.warning("research.list_error", error=str(e))
+        tasks, counts = [], {}
+    return templates.TemplateResponse(
+        request, "research_tasks.html",
+        {"tasks": tasks, "counts": counts, "status": status},
+    )
+
+
+@app.get("/research/{task_id}", response_class=HTMLResponse)
+async def research_task_page(request: Request, task_id: str) -> HTMLResponse:
+    from leadbeast.research.tasks import task_detail
+    task = None
+    try:
+        async with session_scope() as s:
+            task = await task_detail(s, task_id=UUID(task_id))
+    except Exception as e:
+        logger.warning("research.detail_error", error=str(e))
+    if task is None:
+        return HTMLResponse("Task not found", status_code=404)
+    return templates.TemplateResponse(
+        request, "research_task_detail.html", {"task": task},
+    )
+
+
+@app.post("/research/{task_id}/submit", response_class=HTMLResponse)
+async def research_task_submit(
+    request: Request, task_id: str,
+    outcome: str = Form(...), value: str = Form(""),
+    source_url: str = Form(""), confidence: str = Form("medium"),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.research.tasks import submit_task
+    try:
+        async with session_scope() as s:
+            await submit_task(
+                s, task_id=UUID(task_id), outcome=outcome, value=value,
+                source_url=source_url, confidence=confidence,
+            )
+    except Exception as e:
+        logger.warning("research.submit_error", error=str(e))
+        return HTMLResponse(f"Error: {e}", status_code=500)
+    return RedirectResponse(f"/research/{task_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.get("/opportunities.csv")
+async def opportunities_csv(campaign: str | None = None) -> HTMLResponse:
+    """Export the current opportunities table as CSV."""
+    import csv
+    import io
+    from fastapi.responses import StreamingResponse
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([
+        "business_name", "trade", "size_band", "class", "total",
+        "need", "ability", "timing", "reach", "confidence", "gap_summary", "status",
+    ])
+    try:
+        async with session_scope() as s:
+            rows = await opportunity_rows(s, campaign_id=UUID(campaign) if campaign else None)
+            for r in rows:
+                w.writerow([
+                    r.name, r.trade or "", r.size_band, r.cls,
+                    f"{r.total:.1f}", f"{r.need:.1f}", f"{r.ability:.1f}",
+                    f"{r.timing:.1f}", f"{r.reach:.1f}", r.confidence,
+                    r.gap_summary, r.status,
+                ])
+    except Exception as e:
+        logger.warning("opportunities.csv_error", error=str(e))
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.read()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=opportunities.csv"},
+    )  # type: ignore[return-value]
+
+
+@app.get("/business/{business_id}/report")
+async def business_visibility_report(business_id: str, format: str = "html") -> HTMLResponse:
+    """Render the Visibility Audit for a business — HTML by default, ?format=pdf for PDF."""
+    from fastapi.responses import Response
+    from leadbeast.audit.assembler import build_audit
+    from leadbeast.audit.report import render_audit_html, render_audit_pdf
+    from leadbeast.scoring.builder import build_facts
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import Business as _Business
+    try:
+        biz_uuid = UUID(business_id)
+        async with session_scope() as s:
+            biz = await s.get(_Business, biz_uuid)
+            if biz is None:
+                return HTMLResponse("Business not found", status_code=404)
+            facts = await build_facts(s, business_id=biz_uuid)
+        audit = build_audit(
+            business_id=biz_uuid, business_name=biz.canonical_name, facts=facts,
+        )
+        if format == "pdf":
+            pdf = render_audit_pdf(audit)
+            return Response(
+                content=pdf, media_type="application/pdf",
+                headers={"Content-Disposition": f'attachment; filename="visibility-audit-{biz.canonical_name}.pdf"'},
+            )  # type: ignore[return-value]
+        return HTMLResponse(render_audit_html(audit))
+    except Exception as e:
+        logger.warning("audit_report.error", error=str(e))
+        return HTMLResponse(f"Error rendering audit: {e}", status_code=500)
+
+
+@app.get("/business/{business_id}/ai-insights")
+async def ai_insights_fragment(request: Request, business_id: str) -> HTMLResponse:
+    """Groq-generated insights fragment for Business 360 — called via HTMX.
+
+    Returns a short HTML block with: why this lead ranks here, what to say first,
+    objections to expect. No side effects, no evidence writes.
+    """
+    from leadbeast.ai.client import get_model_client
+    from leadbeast.api.business_360_query import rich_business_360
+    try:
+        biz_uuid = UUID(business_id)
+        async with session_scope() as s:
+            data = await rich_business_360(s, business_id=biz_uuid)
+        biz = data.get("business")
+        snap = data.get("snapshot")
+        if biz is None or snap is None:
+            return HTMLResponse("<p class='muted'>Score this business first.</p>")
+        problems = data.get("problems") or []
+        evidence = data.get("evidence") or []
+        top_signals = ", ".join(e["signal"] for e in evidence[:6])
+        problem_list = "\n".join(f"- {p.name} (Area: {p.area}, strength {p.strength})" for p in problems)
+        prompt = f"""You are a sales intelligence analyst. The business is:
+
+Name: {biz.canonical_name}
+Trade: {biz.trade or "(unknown)"}
+Size: {biz.size_band or "unknown"}
+Score: {snap.total:.1f}/100 (Class {snap.cls}, confidence {snap.confidence})
+Need/Ability/Timing/Reach: {snap.need:.0f}/{snap.ability:.0f}/{snap.timing:.0f}/{snap.reach:.0f}
+
+Top signals observed: {top_signals}
+
+Problems found:
+{problem_list or "(none yet)"}
+
+Give three VERY short, concrete bullets, no fluff:
+1. WHY THIS RANKS HERE — one sentence citing the top 2 signals.
+2. WHAT TO SAY FIRST — a 1-2 sentence opener referencing one specific finding.
+3. OBJECTIONS TO EXPECT — one short sentence naming the likely pushback.
+
+Keep each bullet under 25 words. Plain English only.
+"""
+        client = get_model_client()
+        try:
+            text = await client.text(prompt, max_tokens=256)
+        except Exception as e:
+            return HTMLResponse(f"<p class='muted'>AI unavailable: {e}</p>")
+        # Light HTML formatting of the response
+        safe_text = text.replace("\n", "<br>")
+        return HTMLResponse(f"<div style='font-size:0.9rem; line-height:1.5;'>{safe_text}</div>")
+    except Exception as e:
+        logger.warning("ai_insights.error", error=str(e))
+        return HTMLResponse(f"<p class='muted'>Error: {e}</p>")
