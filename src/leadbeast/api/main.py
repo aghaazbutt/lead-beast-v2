@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -92,7 +92,99 @@ async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
 
 @app.get("/campaigns/new", response_class=HTMLResponse)
 async def campaign_new(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "campaign_studio.html", {})
+    from leadbeast.sources.trades import known_trades
+    return templates.TemplateResponse(
+        request, "campaign_studio.html",
+        {"trades": known_trades()},
+    )
+
+
+@app.post("/campaigns/run", response_class=HTMLResponse)
+async def campaign_run(
+    request: Request,
+    trade: str = Form("local_services"),
+    area: str = Form(""),
+    radius_km: float = Form(5.0),
+    limit: int = Form(20),
+    lat: str = Form(""),
+    lng: str = Form(""),
+    pack: str = Form("visibility_gap"),
+) -> HTMLResponse:
+    """Run the full pipeline synchronously from the Campaign Studio form."""
+    from pathlib import Path
+    from sqlalchemy import select
+
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Campaign, Offer, Pack as PackRow
+    from leadbeast.geo.geocoder import geocode
+    from leadbeast.jobs.pipeline import full_pipeline
+    from leadbeast.packs.loader import load_pack
+    from leadbeast.sources.trades import filters_for_trade
+
+    final_lat: float | None = None
+    final_lng: float | None = None
+    try:
+        if lat and lng:
+            final_lat, final_lng = float(lat), float(lng)
+    except ValueError:
+        final_lat = final_lng = None
+    if final_lat is None and area:
+        g = await geocode(area)
+        if g is not None:
+            final_lat, final_lng = g.lat, g.lng
+    if final_lat is None:
+        final_lat, final_lng = 42.6526, -73.7562
+
+    filters = filters_for_trade(trade)
+    pack_spec = load_pack(Path(f"packs/{pack}"))
+
+    try:
+        async with session_scope() as s:
+            offer = (await s.execute(select(Offer))).scalars().first()
+            if offer is None:
+                offer = Offer(
+                    name="Visibility audit and fix",
+                    monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
+                )
+                s.add(offer)
+                await s.flush()
+            pack_row = (await s.execute(
+                select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+            )).scalar_one_or_none()
+            if pack_row is None:
+                raise RuntimeError(f"pack {pack} not seeded. Run `leadbeast seed`.")
+            campaign = Campaign(
+                id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
+                name=f"{trade} @ {area or f'{final_lat:.3f},{final_lng:.3f}'} r={radius_km}km",
+                area=area or f"{final_lat},{final_lng}",
+                size_min=pack_spec.size_min, size_max=pack_spec.size_max,
+                score_threshold=70, status="running",
+            )
+            s.add(campaign)
+            await s.flush()
+
+            stats = await full_pipeline(
+                s, campaign_id=campaign.id,
+                lat=final_lat, lng=final_lng,
+                radius_km=radius_km, pack=pack_spec,
+                limit=limit, categories=filters,
+            )
+            campaign.status = "completed"
+    except Exception as e:
+        logger.warning("campaign_run.error", error=str(e))
+        return templates.TemplateResponse(
+            request, "campaign_result.html",
+            {"stats": {"source_records": 0, "businesses_created": 0, "businesses_merged": 0,
+                       "evidence_events": 0, "scored": 0, "class_mix": {}},
+             "trade": trade, "area": area, "radius_km": radius_km,
+             "lat": final_lat, "lng": final_lng, "error": str(e)},
+        )
+
+    return templates.TemplateResponse(
+        request, "campaign_result.html",
+        {"stats": stats, "trade": trade, "area": area, "radius_km": radius_km,
+         "lat": final_lat, "lng": final_lng},
+    )
 
 
 @app.get("/map", response_class=HTMLResponse)

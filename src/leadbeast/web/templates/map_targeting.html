@@ -1,60 +1,143 @@
 {% extends "base.html" %}
 {% block title %}Map targeting — LeadBeast{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  #map { height: 480px; border: 1px solid var(--border); border-radius: 8px; }
+  .toolbar { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 1rem; }
+  .toolbar label { font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px; }
+  .toolbar input, .toolbar select { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; width: 100%; font-size: 14px; }
+</style>
+
 <div class="page-header">
   <h1>Map targeting</h1>
-  <p class="subtitle">Drop a pin or type an address. LeadBeast shows ideal customers already found nearby.</p>
+  <p class="subtitle">Click anywhere on the map or search for an address. Businesses we've already discovered appear instantly.</p>
 </div>
 
 <div class="card">
-  <form method="get" action="/map" style="display:grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; align-items:end;">
+  <div class="toolbar">
     <div>
-      <label style="font-size:0.85rem; color:var(--text-muted);">Latitude</label>
-      <input name="lat" value="{{ lat or '42.6526' }}" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:6px;">
+      <label for="search">Search an address</label>
+      <input type="text" id="search" placeholder="Albany, NY" value="{{ area or 'Albany, NY' }}">
     </div>
     <div>
-      <label style="font-size:0.85rem; color:var(--text-muted);">Longitude</label>
-      <input name="lng" value="{{ lng or '-73.7562' }}" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:6px;">
+      <label for="radius">Radius (km)</label>
+      <input type="number" id="radius" value="{{ radius_km }}" min="1" max="50" step="1">
     </div>
     <div>
-      <label style="font-size:0.85rem; color:var(--text-muted);">Radius (km)</label>
-      <input name="radius_km" value="{{ radius_km }}" style="width:100%; padding:8px; border:1px solid var(--border); border-radius:6px;">
+      <label for="trade">Filter by trade</label>
+      <select id="trade">
+        <option value="">All</option>
+        {% for t in trades %}
+        <option value="{{ t }}">{{ t.replace("_", " ")|title }}</option>
+        {% endfor %}
+      </select>
     </div>
-    <button class="btn">Find businesses</button>
-  </form>
-  <p class="muted" style="margin-top:8px;">
-    Or <a href="/geocode?q=Albany, NY" target="_blank">geocode an address</a>.
-    Backed by PostGIS <code>ST_DWithin</code> on the <code>business.geom</code> column.
-  </p>
+    <div>
+      <button class="btn" onclick="searchAndLoad()">Find businesses</button>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <div id="resultCount" class="muted" style="margin-top: 0.75rem;">Click to pin, drag to pan, scroll to zoom.</div>
 </div>
 
-{% if results %}
-<div class="card">
-  <h2>{{ results|length }} businesses within {{ radius_km }} km</h2>
-  <table style="width:100%; border-collapse: collapse;">
+<div class="card" id="listCard" style="display:none;">
+  <h2 id="listTitle"></h2>
+  <table style="width:100%; border-collapse: collapse;" id="list">
     <thead>
-      <tr style="text-align:left; border-bottom:1px solid var(--border);">
+      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
         <th style="padding:6px">Business</th>
         <th style="padding:6px">Trade</th>
         <th style="padding:6px">Distance</th>
-        <th style="padding:6px">Size</th>
+        <th style="padding:6px">Score</th>
       </tr>
     </thead>
-    <tbody>
-      {% for r in results %}
-      <tr style="border-bottom:1px solid var(--border);">
-        <td style="padding:6px"><a href="/business/{{ r.id }}">{{ r.canonical_name }}</a></td>
-        <td style="padding:6px">{{ r.trade or '—' }}</td>
-        <td style="padding:6px">{{ "%.1f"|format(r.distance_m / 1000.0) }} km</td>
-        <td style="padding:6px">{{ r.size_band }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
+    <tbody id="listBody"></tbody>
   </table>
 </div>
-{% elif lat is not none %}
-<div class="card">
-  <p class="muted">No businesses in the database within that radius yet. Run <code>uv run leadbeast pipeline run --area "Albany, NY" --trade hvac</code> to discover some.</p>
-</div>
-{% endif %}
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const DEFAULT_CENTER = [{{ lat or 42.6526 }}, {{ lng or -73.7562 }}];
+  const map = L.map('map').setView(DEFAULT_CENTER, 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors', maxZoom: 18,
+  }).addTo(map);
+
+  let center = null, radiusCircle = null, pinMarker = null;
+  const resultMarkers = [];
+
+  function classColour(cls) {
+    return ({A: '#0F6E4F', B: '#1F4A8A', C: '#8A5F17', review: '#613CA5'})[cls] || '#4B5560';
+  }
+
+  async function searchAndLoad() {
+    const q = document.getElementById('search').value.trim();
+    const radius = parseFloat(document.getElementById('radius').value) || 5;
+    if (q) {
+      const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
+      const d = await r.json();
+      if (d.found) { center = [d.lat, d.lng]; map.setView(center, 12); }
+    }
+    if (!center) center = DEFAULT_CENTER;
+    if (pinMarker) pinMarker.remove();
+    pinMarker = L.marker(center, { icon: L.divIcon({
+      html: '📍', iconSize: [20, 20], iconAnchor: [10, 10], className: ''
+    })}).addTo(map);
+    if (radiusCircle) radiusCircle.remove();
+    radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
+    await loadBusinesses(center[0], center[1], radius);
+  }
+
+  async function loadBusinesses(lat, lng, radius_km) {
+    const trade = document.getElementById('trade').value;
+    const r = await fetch(`/map/businesses?lat=${lat}&lng=${lng}&radius_km=${radius_km}`);
+    const d = await r.json();
+    resultMarkers.forEach(m => m.remove());
+    resultMarkers.length = 0;
+    const body = document.getElementById('listBody');
+    body.innerHTML = '';
+    let count = 0;
+    for (const r of d.results || []) {
+      if (trade && r.trade !== trade) continue;
+      count++;
+      const colour = '#1F4A8A';
+      const marker = L.circleMarker([r.lat, r.lng], {
+        radius: 6, fillColor: colour, color: '#fff', weight: 2, fillOpacity: 0.9,
+      }).bindPopup(`<strong>${r.canonical_name}</strong><br>${r.trade || ''}<br><a href="/business/${r.id}">Open Business 360 →</a>`).addTo(map);
+      resultMarkers.push(marker);
+      const tr = document.createElement('tr');
+      tr.style.borderBottom = '1px solid var(--border)';
+      tr.innerHTML = `<td style="padding:6px"><a href="/business/${r.id}">${r.canonical_name}</a></td>
+                      <td style="padding:6px">${r.trade || '—'}</td>
+                      <td style="padding:6px">${(r.distance_m/1000).toFixed(1)} km</td>
+                      <td style="padding:6px">—</td>`;
+      body.appendChild(tr);
+    }
+    document.getElementById('resultCount').textContent = `${count} businesses shown`;
+    document.getElementById('listCard').style.display = count ? 'block' : 'none';
+    document.getElementById('listTitle').textContent = `${count} businesses within ${radius_km} km`;
+  }
+
+  map.on('click', (e) => {
+    center = [e.latlng.lat, e.latlng.lng];
+    const radius = parseFloat(document.getElementById('radius').value) || 5;
+    if (pinMarker) pinMarker.remove();
+    pinMarker = L.marker(center).addTo(map);
+    if (radiusCircle) radiusCircle.remove();
+    radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
+    loadBusinesses(center[0], center[1], radius);
+  });
+
+  // Initial load
+  if ({{ 'true' if results else 'false' }}) {
+    center = DEFAULT_CENTER;
+    searchAndLoad();
+  } else {
+    // Just show the default pin
+    searchAndLoad();
+  }
+</script>
 {% endblock %}

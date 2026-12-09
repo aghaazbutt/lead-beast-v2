@@ -1,17 +1,147 @@
 {% extends "base.html" %}
 {% block title %}Campaign Studio — LeadBeast{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  .form-row.full { grid-template-columns: 1fr; }
+  label.field { display: block; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px; font-weight: 500; }
+  select, input[type=text], input[type=number] {
+    width: 100%; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    font-size: 15px; font-family: inherit; background: var(--surface);
+  }
+  select:focus, input:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+  #map { height: 360px; border: 1px solid var(--border); border-radius: 8px; margin-top: 0.5rem; }
+  .pin-info { font-size: 0.85rem; color: var(--text-muted); margin-top: 6px; }
+  .run-btn { background: var(--primary); color: white; padding: 12px 24px;
+             border: 0; border-radius: 8px; font-weight: 600; font-size: 15px;
+             cursor: pointer; }
+  .run-btn:hover { background: var(--primary-hover); }
+</style>
+
 <div class="page-header">
   <h1>Campaign Studio</h1>
-  <p class="subtitle">Start with what you sell. LeadBeast works out who should buy it.</p>
+  <p class="subtitle">Pick a trade and a location. LeadBeast discovers real businesses and scores them.</p>
 </div>
-<div class="stepper">
-  <div class="step active">1. Your offer</div>
-  <div class="step">2. Ideal customer</div>
-  <div class="step">3. Where to look</div>
-  <div class="step">4. Budget and rules</div>
-</div>
-<div class="card">
-  <p class="muted">4-step wizard wires up in Phase 4 — backed by <code>CampaignService</code> + <code>PackService</code>.</p>
-</div>
+
+<form method="post" action="/campaigns/run" id="campaignForm">
+  <div class="card">
+    <h2>What are you targeting?</h2>
+    <div class="form-row">
+      <div>
+        <label class="field" for="trade">Trade / business type</label>
+        <select name="trade" id="trade" required>
+          {% for t in trades %}
+          <option value="{{ t }}" {% if t == "hvac" %}selected{% endif %}>{{ t.replace("_", " ")|title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="field" for="pack">ICP pack</label>
+        <select name="pack" id="pack">
+          <option value="visibility_gap" selected>Visibility Gap (default — 1 to 25 people)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Where to look</h2>
+    <div class="form-row">
+      <div>
+        <label class="field" for="area">Area (town, city, or ZIP)</label>
+        <input type="text" name="area" id="area" placeholder="e.g. Albany, NY" value="Albany, NY" required>
+      </div>
+      <div>
+        <label class="field" for="radius_km">Radius (km)</label>
+        <input type="number" name="radius_km" id="radius_km" value="5" min="1" max="50" step="1">
+      </div>
+    </div>
+
+    <div class="form-row full">
+      <div>
+        <label class="field">Click on the map to pin an exact location (optional — otherwise we geocode the area text).</label>
+        <div id="map"></div>
+        <input type="hidden" name="lat" id="latField" value="">
+        <input type="hidden" name="lng" id="lngField" value="">
+        <div class="pin-info" id="pinInfo">No pin yet — we'll use the geocoded area center.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>How many businesses to scan</h2>
+    <div class="form-row">
+      <div>
+        <label class="field" for="limit">Max results (10–100)</label>
+        <input type="number" name="limit" id="limit" value="20" min="5" max="100" step="5">
+      </div>
+      <div style="display: flex; align-items: flex-end;">
+        <button type="submit" class="run-btn">🔍 Discover and score</button>
+      </div>
+    </div>
+    <p class="muted" style="margin-top: 0.75rem;">
+      Runs the full pipeline: Overpass discovery → identity resolution → 10 detectors per business
+      (website / schema / SSL / marketing stack / vitality / listing / operating style / etc) → fold →
+      score → audit. Takes 30–90 seconds depending on size.
+    </p>
+  </div>
+</form>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const DEFAULT_CENTER = [42.6526, -73.7562];
+  const map = L.map('map').setView(DEFAULT_CENTER, 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors',
+    maxZoom: 18,
+  }).addTo(map);
+
+  let marker = null;
+
+  function setPin(latlng, source = 'map') {
+    document.getElementById('latField').value = latlng.lat.toFixed(6);
+    document.getElementById('lngField').value = latlng.lng.toFixed(6);
+    if (marker) marker.remove();
+    marker = L.marker(latlng).addTo(map);
+    const info = document.getElementById('pinInfo');
+    info.textContent = `Pin: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)} (${source})`;
+  }
+
+  map.on('click', (e) => setPin(e.latlng, 'manual click'));
+
+  // When area input changes, geocode and recenter.
+  const areaInput = document.getElementById('area');
+  let geocodeTimeout = null;
+  areaInput.addEventListener('input', () => {
+    clearTimeout(geocodeTimeout);
+    geocodeTimeout = setTimeout(async () => {
+      const q = areaInput.value.trim();
+      if (q.length < 3) return;
+      try {
+        const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
+        const d = await r.json();
+        if (d.found) {
+          map.setView([d.lat, d.lng], 12);
+          setPin({ lat: d.lat, lng: d.lng }, 'geocoded');
+        }
+      } catch (e) { /* ignore */ }
+    }, 600);
+  });
+
+  // Draw the radius circle when the user changes it.
+  const radiusInput = document.getElementById('radius_km');
+  let radiusCircle = null;
+  function drawRadius() {
+    const km = parseFloat(radiusInput.value) || 5;
+    const latEl = document.getElementById('latField');
+    if (!latEl.value) return;
+    const c = [parseFloat(latEl.value), parseFloat(document.getElementById('lngField').value)];
+    if (radiusCircle) radiusCircle.remove();
+    radiusCircle = L.circle(c, { radius: km * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
+  }
+  radiusInput.addEventListener('change', drawRadius);
+  map.on('click', drawRadius);
+</script>
 {% endblock %}
