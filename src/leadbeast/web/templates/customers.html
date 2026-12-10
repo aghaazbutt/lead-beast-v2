@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Customers — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Customers</h1>
+  <p class="subtitle">Won leads become customers here. M11 directory skeleton — full expansion rules come later.</p>
+</div>
+
+<div class="stat-row">
+  <div class="stat-card"><label>Active customers</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "active")|list|length }}</span></div>
+  <div class="stat-card"><label>Paused</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "paused")|list|length }}</span></div>
+  <div class="stat-card"><label>Churned</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "churned")|list|length }}</span></div>
+  <div class="stat-card"><label>Total</label><span class="stat-value">{{ rows|length }}</span></div>
+</div>
+
+{% if rows %}
+<div class="card" style="padding:0;">
+  <table class="data">
+    <thead>
+      <tr>
+        <th style="padding-left:1.25rem;">Customer</th>
+        <th>Status</th>
+        <th>Monthly fee</th>
+        <th>Started</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td style="padding-left:1.25rem;">
+          <a href="/business/{{ r.business_id }}"><strong>{{ r.business_id[:8] }}…</strong></a>
+        </td>
+        <td>
+          {% if r.status == 'active' %}<span class="status-pill ok">Active</span>
+          {% elif r.status == 'paused' %}<span class="status-pill warn">Paused</span>
+          {% elif r.status == 'churned' %}<span class="status-pill alert">Churned</span>
+          {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
+        </td>
+        <td>{% if r.monthly_fee %}${{ "%.0f"|format(r.monthly_fee) }}/mo{% else %}—{% endif %}</td>
+        <td class="muted">{{ r.started_at.strftime("%b %d, %Y") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card" style="text-align:center; padding:3rem 1rem;">
+  <h2 class="mt-0">No customers yet</h2>
+  <p class="muted">A business becomes a customer when you log a <code>won</code> outcome for it. Hook that into your sales process and they'll appear here.</p>
+  <p class="mt-md"><a class="btn" href="/opportunities">Open Opportunities</a></p>
+</div>
+{% endif %}
+{% endblock %}

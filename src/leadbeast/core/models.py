@@ -362,6 +362,24 @@ class Outcome(Base):
     at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
 
 
+class CustomerRecord(Base):
+    """M11 — won leads become customers here.
+
+    Created when an Outcome row is written with result='won'. Minimal fields
+    for now (status + monthly_fee + notes); full RFM / expansion comes later.
+    """
+    __tablename__ = "customer_record"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_id)
+    business_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("business.id"), unique=True)
+    offer_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("offer.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="active")  # active | paused | churned
+    monthly_fee: Mapped[float | None] = mapped_column(Float, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
+
+
 class CallLog(Base):
     """One row per manual call the operator makes from the dialer board.
 

@@ -75,9 +75,9 @@
   </div>
 
   <div class="card">
-    <button class="btn" style="width:100%; margin-bottom:0.5rem;" disabled>Save as campaign area</button>
-    <button class="btn secondary" style="width:100%;" disabled>Save as Panic Watch</button>
-    <p class="muted mt-sm" style="font-size:0.75rem; margin-bottom:0;">Save-as endpoints coming next — drop a pin to enable.</p>
+    <button class="btn" style="width:100%; margin-bottom:0.5rem;" id="saveAreaBtn" onclick="saveArea()" disabled>Save as campaign area</button>
+    <button class="btn secondary" style="width:100%;" id="saveWatchBtn" onclick="saveWatch()" disabled>Save as Panic Watch</button>
+    <p class="muted mt-sm" id="saveHint" style="font-size:0.75rem; margin-bottom:0;">Drop a pin on the map to enable.</p>
   </div>
 
   <div class="card">
@@ -99,6 +99,51 @@
   }).addTo(map);
 
   let center = null, radiusCircle = null, pinMarker = null;
+
+  function enableSaveButtons() {
+    document.getElementById('saveAreaBtn').disabled = false;
+    document.getElementById('saveWatchBtn').disabled = false;
+    document.getElementById('saveHint').textContent = 'Pinned. Save now.';
+  }
+
+  async function saveArea() {
+    if (!center) return;
+    const label = (document.getElementById('search').value || `pin ${center[0].toFixed(3)},${center[1].toFixed(3)}`).trim();
+    const radius = parseFloat(document.getElementById('radius').value) || 5;
+    const form = new FormData();
+    form.append('label', label);
+    form.append('lat', center[0]);
+    form.append('lng', center[1]);
+    form.append('radius_km', radius);
+    const r = await fetch('/map/areas', { method: 'POST', body: form });
+    const d = await r.json();
+    if (d.ok) {
+      document.getElementById('saveHint').innerHTML = `✅ Saved as area <code>${d.id.slice(0,8)}</code>.`;
+    } else {
+      document.getElementById('saveHint').textContent = `❌ ${d.error || 'save failed'}`;
+    }
+  }
+
+  async function saveWatch() {
+    if (!center) return;
+    const label = (document.getElementById('search').value || `pin ${center[0].toFixed(3)},${center[1].toFixed(3)}`).trim();
+    const radius = parseFloat(document.getElementById('radius').value) || 5;
+    const form = new FormData();
+    form.append('label', label);
+    form.append('lat', center[0]);
+    form.append('lng', center[1]);
+    form.append('radius_km', radius);
+    form.append('min_pressure', 60);
+    const r = await fetch('/map/save-watch', { method: 'POST', body: form });
+    const d = await r.json();
+    if (d.ok) {
+      document.getElementById('saveHint').innerHTML = `✅ Watch created. <a href="/alerts">Open Panic Alerts →</a>`;
+    } else {
+      document.getElementById('saveHint').textContent = `❌ ${d.error || 'save failed'}`;
+    }
+  }
+  window.saveArea = saveArea;
+  window.saveWatch = saveWatch;
   const resultMarkers = [];
 
   function classColour(cls) {
@@ -124,6 +169,7 @@
     })}).addTo(map);
     if (radiusCircle) radiusCircle.remove();
     radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
+    enableSaveButtons();
     await loadBusinesses(center[0], center[1], radius);
     } finally {
       btn.disabled = false; btn.textContent = '🔍 Find';
@@ -250,6 +296,7 @@
     if (radiusCircle) radiusCircle.remove();
     radiusCircle = L.circle(center, { radius: radius * 1000, color: '#0F6E4F', weight: 2, fillOpacity: 0.08 }).addTo(map);
     loadBusinesses(center[0], center[1], radius);
+    enableSaveButtons();
   });
 
   // Initial load

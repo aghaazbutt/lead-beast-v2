@@ -878,6 +878,90 @@ async def places_autocomplete(q: str) -> JSONResponse:
         return JSONResponse({"predictions": [], "error": str(e)})
 
 
+@app.post("/map/areas", response_class=JSONResponse)
+async def map_save_area(
+    label: str = Form(...),
+    lat: float = Form(...),
+    lng: float = Form(...),
+    radius_km: float = Form(5.0),
+) -> JSONResponse:
+    """Save a map-pinned circle as a reusable MapArea row."""
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import MapArea
+    try:
+        if not (1.0 <= radius_km <= 50.0):
+            return JSONResponse({"ok": False, "error": "radius must be 1..50"}, status_code=400)
+        async with session_scope() as s:
+            area = MapArea(id=new_id(), label=label.strip(), lat=float(lat), lng=float(lng), radius_km=radius_km)
+            s.add(area); await s.flush()
+            return JSONResponse({"ok": True, "id": str(area.id)})
+    except Exception as e:
+        logger.warning("map.save_area_error", error=str(e))
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.post("/map/save-watch", response_class=JSONResponse)
+async def map_save_watch(
+    label: str = Form(...),
+    lat: float = Form(...),
+    lng: float = Form(...),
+    radius_km: float = Form(5.0),
+    min_pressure: int = Form(60),
+    rising_only: str = Form(""),
+) -> JSONResponse:
+    """Save a map pin as a MapArea + create a PanicWatch scoped to it."""
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import MapArea, PanicWatch
+    try:
+        async with session_scope() as s:
+            area = MapArea(id=new_id(), label=label.strip(), lat=float(lat), lng=float(lng), radius_km=radius_km)
+            s.add(area); await s.flush()
+            watch = PanicWatch(
+                id=new_id(),
+                name=f"{label} — map watch",
+                enabled=True,
+                rule={
+                    "areas": [label.strip()],
+                    "min_pressure": int(min_pressure),
+                    "rising_only": bool(rising_only),
+                    "map_area_id": str(area.id),
+                },
+                style="instant",
+                map_area_id=area.id,
+            )
+            s.add(watch); await s.flush()
+            return JSONResponse({"ok": True, "area_id": str(area.id), "watch_id": str(watch.id)})
+    except Exception as e:
+        logger.warning("map.save_watch_error", error=str(e))
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.get("/customers", response_class=HTMLResponse)
+async def customers_page(request: Request) -> HTMLResponse:
+    """Customer directory (M11) — won leads tracked here."""
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import CustomerRecord
+    rows: list[dict] = []
+    try:
+        async with session_scope() as s:
+            # CustomerRecord may not exist yet in older schemas — guard it.
+            try:
+                cs = (await s.execute(_select(CustomerRecord).limit(200))).scalars().all()
+                for c in cs:
+                    rows.append({
+                        "id": str(c.id),
+                        "business_id": str(c.business_id),
+                        "status": c.status,
+                        "monthly_fee": c.monthly_fee,
+                        "started_at": c.started_at,
+                    })
+            except Exception:
+                rows = []
+    except Exception as e:
+        logger.warning("customers.error", error=str(e))
+    return templates.TemplateResponse(request, "customers.html", {"rows": rows})
+
+
 @app.get("/places/details")
 async def places_details(place_id: str) -> JSONResponse:
     """Resolve a Google place_id to lat/lng. Called after the user picks a suggestion."""
