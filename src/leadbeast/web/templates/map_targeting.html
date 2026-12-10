@@ -3,66 +3,91 @@
 {% block content %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
-  #map { height: 480px; border: 1px solid var(--border); border-radius: 8px; }
-  .toolbar { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 1rem; }
-  .toolbar label { font-size: 0.85rem; color: var(--text-muted); display: block; margin-bottom: 4px; }
-  .toolbar input, .toolbar select { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; width: 100%; font-size: 14px; }
+  #map { height: 520px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); }
+  .map-toolbar { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 1rem; }
 </style>
 
 <div class="page-header">
   <h1>Map targeting</h1>
-  <p class="subtitle">Click anywhere on the map or search for an address. Businesses we've already discovered appear instantly.</p>
+  <p class="subtitle">Drop a pin or type an address. LeadBeast shows the ideal customers already found nearby, and starts looking in any new area.</p>
 </div>
 
+<div class="layout-split" style="grid-template-columns: 2fr 1fr;">
+<!-- LEFT: controls + map -->
+<div>
 <div class="card">
-  <div class="toolbar">
+  <div class="map-toolbar">
     <div style="position:relative;">
-      <label for="search">📍 Type a city, address, or ZIP</label>
+      <label class="field">📍 Type a city, address, or ZIP</label>
       <input type="text" id="search" placeholder="e.g. Albany, NY or 90210"
              value="{{ area or 'Albany, NY' }}" autocomplete="off">
       <div id="suggestions" style="display:none; position:absolute; top:100%; left:0; right:0;
-           background:white; border:1px solid var(--border); border-radius:6px;
-           max-height:200px; overflow-y:auto; z-index:1000; margin-top:2px;"></div>
+           background:white; border:1px solid var(--border); border-radius:var(--radius-sm);
+           max-height:220px; overflow-y:auto; z-index:1000; margin-top:2px;
+           box-shadow: var(--shadow-md);"></div>
     </div>
     <div>
-      <label for="radius">Radius (km)</label>
+      <label class="field">Radius (km)</label>
       <input type="number" id="radius" value="{{ radius_km }}" min="1" max="50" step="1">
     </div>
     <div>
-      <label for="trade">Filter by trade</label>
-      <select id="trade">
-        <option value="">All trades</option>
-        {% for t in trades %}
-        <option value="{{ t }}">{{ t.replace("_", " ")|title }}</option>
-        {% endfor %}
-      </select>
+      <button class="btn" onclick="searchAndLoad()" id="findBtn">Find matching businesses here</button>
     </div>
-    <div>
-      <button class="btn" onclick="searchAndLoad()" id="findBtn">🔍 Find</button>
-    </div>
+  </div>
+  <div style="margin-bottom:0.75rem;">
+    <label class="field" style="display:inline-block; margin-right:0.5rem;">Filter by trade</label>
+    <select id="trade" style="display:inline-block; width:auto;">
+      <option value="">All trades</option>
+      {% for t in trades %}
+      <option value="{{ t }}">{{ t.replace("_", " ")|title }}</option>
+      {% endfor %}
+    </select>
   </div>
 
   <div id="map"></div>
 
-  <div id="resultCount" class="muted" style="margin-top: 0.75rem;">
-    Click the map to pin a location, drag to pan, scroll to zoom. Or type an address above and press Enter.
+  <div class="flex gap-md mt-sm" style="align-items:center;">
+    <div id="resultCount" class="muted" style="font-size:0.85rem;">Click the map to pin a location, drag to pan, scroll to zoom. Or type an address above.</div>
+    <div class="flex gap-sm" style="font-size:0.78rem; color:var(--text-muted); margin-left:auto;">
+      <span><span style="display:inline-block; width:10px; height:10px; background:#0F6E4F; border-radius:50%; vertical-align:middle;"></span> Class A</span>
+      <span><span style="display:inline-block; width:10px; height:10px; background:#1F4A8A; border-radius:50%; vertical-align:middle;"></span> Class B</span>
+      <span><span style="display:inline-block; width:10px; height:10px; background:#8A5F17; border-radius:50%; vertical-align:middle;"></span> Class C</span>
+    </div>
   </div>
 </div>
-
-<div class="card" id="listCard" style="display:none;">
-  <h2 id="listTitle"></h2>
-  <table style="width:100%; border-collapse: collapse;" id="list">
-    <thead>
-      <tr style="text-align:left; border-bottom: 1px solid var(--border);">
-        <th style="padding:6px">Business</th>
-        <th style="padding:6px">Trade</th>
-        <th style="padding:6px">Distance</th>
-        <th style="padding:6px">Score</th>
-      </tr>
-    </thead>
-    <tbody id="listBody"></tbody>
-  </table>
 </div>
+
+<!-- RIGHT: matching businesses list + actions -->
+<div>
+  <div class="stat-row" style="grid-template-columns: 1fr 1fr;">
+    <div class="stat-card"><label>In this circle</label><span class="stat-value" id="statInCircle">0</span></div>
+    <div class="stat-card"><label>Class A or B</label><span class="stat-value" id="statAB">0</span></div>
+  </div>
+
+  <div class="card">
+    <div class="flex flex-between flex-center" style="margin-bottom:0.5rem;">
+      <h3 class="mt-0">Matching businesses near this pin</h3>
+      <span class="muted" style="font-size:0.75rem;">Nearest first</span>
+    </div>
+    <div id="listCard">
+      <p class="muted" style="font-size:0.85rem;">No pin yet — drop one on the map.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <button class="btn" style="width:100%; margin-bottom:0.5rem;" disabled>Save as campaign area</button>
+    <button class="btn secondary" style="width:100%;" disabled>Save as Panic Watch</button>
+    <p class="muted mt-sm" style="font-size:0.75rem; margin-bottom:0;">Save-as endpoints coming next — drop a pin to enable.</p>
+  </div>
+
+  <div class="card">
+    <h3 class="mt-0">Still searching this area</h3>
+    <p class="muted" style="font-size:0.82rem; margin-bottom:0;">
+      Businesses already found nearby show up right away. A fresh pass is queued for anything LeadBeast has not looked at yet in this circle, using free sources first.
+    </p>
+  </div>
+</div>
+</div><!-- /layout-split -->
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -182,28 +207,39 @@
     const d = await r.json();
     resultMarkers.forEach(m => m.remove());
     resultMarkers.length = 0;
-    const body = document.getElementById('listBody');
-    body.innerHTML = '';
-    let count = 0;
-    for (const r of d.results || []) {
+    const listCard = document.getElementById('listCard');
+    let count = 0, abCount = 0;
+    const rows = [];
+    for (const r of (d.results || [])) {
       if (trade && r.trade !== trade) continue;
       count++;
-      const colour = '#1F4A8A';
+      const cls = (r.cls || '').toUpperCase();
+      if (cls === 'A' || cls === 'B') abCount++;
+      const colour = cls === 'A' ? '#0F6E4F' : cls === 'B' ? '#1F4A8A' : cls === 'C' ? '#8A5F17' : '#4B5560';
       const marker = L.circleMarker([r.lat, r.lng], {
-        radius: 6, fillColor: colour, color: '#fff', weight: 2, fillOpacity: 0.9,
+        radius: 7, fillColor: colour, color: '#fff', weight: 2, fillOpacity: 0.95,
       }).bindPopup(`<strong>${r.canonical_name}</strong><br>${r.trade || ''}<br><a href="/business/${r.id}">Open Business 360 →</a>`).addTo(map);
       resultMarkers.push(marker);
-      const tr = document.createElement('tr');
-      tr.style.borderBottom = '1px solid var(--border)';
-      tr.innerHTML = `<td style="padding:6px"><a href="/business/${r.id}">${r.canonical_name}</a></td>
-                      <td style="padding:6px">${r.trade || '—'}</td>
-                      <td style="padding:6px">${(r.distance_m/1000).toFixed(1)} km</td>
-                      <td style="padding:6px">—</td>`;
-      body.appendChild(tr);
+      const badge = cls ? `<span class="badge badge-class-${cls.toLowerCase()}" style="margin-left:4px;">${cls}${r.total ? ' · ' + r.total.toFixed(0) : ''}</span>` : '';
+      rows.push(`
+        <div style="padding:0.6rem 0; border-bottom:1px solid var(--border-soft);">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+            <div>
+              <a href="/business/${r.id}" style="font-weight:600;">${r.canonical_name}</a>
+              <div class="muted" style="font-size:0.78rem; margin-top:2px;">
+                ${(r.distance_m/1000).toFixed(1)} km · ${r.trade || 'mixed'} ${r.invisible ? '· Invisible' : ''}
+              </div>
+            </div>
+            ${badge}
+          </div>
+        </div>`);
     }
-    document.getElementById('resultCount').textContent = `${count} businesses shown`;
-    document.getElementById('listCard').style.display = count ? 'block' : 'none';
-    document.getElementById('listTitle').textContent = `${count} businesses within ${radius_km} km`;
+    document.getElementById('statInCircle').textContent = count;
+    document.getElementById('statAB').textContent = abCount;
+    document.getElementById('resultCount').textContent = `${count} business${count === 1 ? '' : 'es'} shown within ${radius_km} km`;
+    listCard.innerHTML = count === 0
+      ? '<p class="muted" style="font-size:0.85rem;">No matching businesses in this circle yet.</p>'
+      : rows.join('');
   }
 
   map.on('click', (e) => {

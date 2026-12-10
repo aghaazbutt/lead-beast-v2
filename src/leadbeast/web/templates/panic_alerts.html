@@ -30,10 +30,11 @@
           </div>
           <div class="muted" style="font-size:0.85rem;">{{ a.created_at.strftime("%H:%M") }}</div>
         </div>
-        <div style="margin-top:8px;">
-          <a class="btn" href="/business/{{ a.business_id }}" style="padding:6px 12px; font-size:13px;">Open Business 360</a>
-          <button class="btn secondary" style="padding:6px 12px; font-size:13px; margin-left:4px;">Snooze</button>
-          <button class="btn secondary" style="padding:6px 12px; font-size:13px; margin-left:4px;">Not a fit</button>
+        <div class="flex gap-sm" style="margin-top:8px; flex-wrap:wrap;">
+          <a class="btn" href="/business/{{ a.business_id }}" style="padding:6px 12px; font-size:0.82rem;">Open Business 360</a>
+          <a class="btn secondary" href="/business/{{ a.business_id }}#draft" style="padding:6px 12px; font-size:0.82rem;">Draft a message</a>
+          <button class="btn secondary" style="padding:6px 12px; font-size:0.82rem;">Snooze</button>
+          <button class="btn secondary" style="padding:6px 12px; font-size:0.82rem;">Not a fit</button>
         </div>
       </div>
       {% endfor %}
@@ -60,10 +61,10 @@
               {% if w.rule.rising_only %}· rising only{% endif %}
             </div>
           </div>
-          <div>
-            {% if w.enabled %}<span class="badge badge-class-a">On</span>
-            {% else %}<span class="badge badge-class-d">Off</span>{% endif %}
-          </div>
+          <label class="toggle">
+            <input type="checkbox" {% if w.enabled %}checked{% endif %} disabled>
+            <span class="slider"></span>
+          </label>
         </div>
       </div>
       {% endfor %}
