@@ -44,3 +44,4 @@ test-results/
 leadbeast-deployer_accessKeys.csv
 *accessKeys*
 .aws/
+backups-local/
