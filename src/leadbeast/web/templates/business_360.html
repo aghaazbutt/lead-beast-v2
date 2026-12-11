@@ -330,6 +330,18 @@
   </div>
 </div>
 
+{% if crm_syncs %}
+<div class="card">
+  <h3 class="mt-0">CRM sync</h3>
+  {% for c in crm_syncs %}
+  <div class="flex flex-between" style="font-size:0.85rem; padding:0.3rem 0; border-bottom:1px solid var(--border-soft);">
+    <span><span class="status-pill ok">{{ c.crm }}</span> <code style="font-size:0.75rem;">{{ c.crm_id[:8] }}…</code></span>
+    <span class="muted" style="font-size:0.78rem;">{{ c.synced_at.strftime("%b %d %H:%M") }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if contacts %}
 <div class="card">
   <h3 class="mt-0">Contacts ({{ contacts|length }})</h3>

@@ -425,7 +425,11 @@ async def draft_decision(
     edited_body: str = Form(""),
 ) -> HTMLResponse:
     from fastapi.responses import RedirectResponse
-    from leadbeast.core.models import Approval, OutreachDraftModel
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import (
+        Approval, Business as _Business, Contact as _Contact,
+        CrmSync, OutreachDraftModel, ScoreSnapshot as _Snap,
+    )
     try:
         draft_uuid = UUID(draft_id)
         async with session_scope() as s:
@@ -446,9 +450,75 @@ async def draft_decision(
                 edited_body=edited_body if decision == "edit" else None,
             ))
             business_id = str(draft.business_id)
+            business_uuid = draft.business_id
+            draft_body_final = edited_body if (decision == "edit" and edited_body) else draft.body
+            draft_subject = draft.subject
     except Exception as e:
         logger.warning("draft_decision.error", error=str(e))
         return HTMLResponse(f"Error: {e}", status_code=500)
+
+    # EspoCRM push on approve — out of the main transaction so a CRM glitch
+    # doesn't roll back the approval record itself.
+    if decision == "approve":
+        try:
+            settings = get_settings()
+            api_key = settings.espocrm_api_key.get_secret_value() if hasattr(settings, "espocrm_api_key") else ""
+            if api_key:
+                from leadbeast.crm.espo import EspoCrmAdapter
+                from leadbeast.domain.business import Business as _BizDom, Contact as _ContactDom
+                async with session_scope() as s2:
+                    biz_row = await s2.get(_Business, business_uuid)
+                    snap = (await s2.execute(
+                        _select(_Snap).where(_Snap.business_id == business_uuid)
+                        .order_by(_Snap.created_at.desc()).limit(1)
+                    )).scalar_one_or_none()
+                    contact_row = (await s2.execute(
+                        _select(_Contact).where(_Contact.business_id == business_uuid).limit(1)
+                    )).scalar_one_or_none()
+                    if biz_row is not None:
+                        biz_dom = _BizDom(
+                            id=biz_row.id, canonical_name=biz_row.canonical_name,
+                            phone_e164=biz_row.phone_e164, domain=biz_row.domain,
+                            address=biz_row.address, trade=biz_row.trade,
+                            size_band=biz_row.size_band or "unknown",
+                            operating_style=biz_row.operating_style or "unknown",
+                            status=biz_row.status,
+                        )
+                        contact_dom = None
+                        if contact_row is not None:
+                            try:
+                                contact_dom = _ContactDom(
+                                    id=contact_row.id, business_id=contact_row.business_id,
+                                    name=contact_row.name, role=contact_row.role,
+                                    email=contact_row.email, phone_e164=contact_row.phone_e164,
+                                    channel_pref=contact_row.channel_pref,
+                                    contact_type=contact_row.contact_type,
+                                    confidence=float(contact_row.confidence),
+                                    verified_at=contact_row.verified_at,
+                                    source_url=contact_row.source_url,
+                                )
+                            except Exception:
+                                contact_dom = None
+                        crm_id = await EspoCrmAdapter().push_approved_draft(
+                            business=biz_dom,
+                            draft_body=draft_body_final,
+                            draft_subject=draft_subject,
+                            contact=contact_dom,
+                            score=float(snap.total) if snap else 0.0,
+                            cls=snap.cls if snap else "?",
+                        )
+                        if crm_id:
+                            import hashlib as _hash
+                            s2.add(CrmSync(
+                                business_id=business_uuid,
+                                crm="espocrm",
+                                crm_id=crm_id,
+                                hash=_hash.sha256(draft_id.encode()).hexdigest()[:16],
+                            ))
+                            logger.info("espocrm.pushed", business=business_id, crm_id=crm_id)
+        except Exception as e:
+            logger.warning("espocrm.push_failed", error=str(e))
+
     return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 

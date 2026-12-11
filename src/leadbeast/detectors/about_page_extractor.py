@@ -148,23 +148,24 @@ class AboutPageExtractor(Detector):
             return DetectorResult(events=[self.unknown(ctx, sig, "no_readable_pages") for sig in self.produces])
 
         prompt = _build_prompt(ctx.name, pages)
+        data: dict[str, Any] | None = None
+        model = get_model_client()
+        # Prefer JSON mode (Groq supports response_format=json_object) for
+        # reliable structured output. Fall back to text + regex extract.
         try:
-            model = get_model_client()
-            raw = await model.text(prompt, max_tokens=600)
+            if hasattr(model, "json"):
+                data = await model.json(prompt, max_tokens=800)
+            else:
+                raw = await model.text(prompt, max_tokens=800)
+                cleaned = raw.strip().strip("`")
+                if cleaned.lower().startswith("json"):
+                    cleaned = cleaned[4:].lstrip()
+                m = re.search(r"\{.*\}", cleaned, re.DOTALL)
+                if m:
+                    data = json.loads(m.group(0))
         except Exception as e:
             return DetectorResult(events=[self.unknown(ctx, sig, f"llm:{e}") for sig in self.produces])
 
-        # Pull the first JSON object from the model output (be lenient about preamble/code fences)
-        data: dict[str, Any] | None = None
-        cleaned = raw.strip().strip("`")
-        if cleaned.lower().startswith("json"):
-            cleaned = cleaned[4:].lstrip()
-        m = re.search(r"\{.*\}", cleaned, re.DOTALL)
-        if m:
-            try:
-                data = json.loads(m.group(0))
-            except json.JSONDecodeError:
-                data = None
         if not isinstance(data, dict):
             return DetectorResult(events=[self.unknown(ctx, sig, "parse_fail") for sig in self.produces])
 

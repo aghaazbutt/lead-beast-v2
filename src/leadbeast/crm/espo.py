@@ -71,3 +71,35 @@ class EspoCrmAdapter:
             return r.status_code in (200, 201)
         except Exception:
             return False
+
+    async def push_approved_draft(
+        self, *, business: Business, draft_body: str, draft_subject: str | None,
+        contact: Contact | None, score: float, cls: str,
+    ) -> str | None:
+        """Called from /drafts/{id}/decision on 'approve'. Upserts an Account
+        for the business, logs the approved draft as a Note, returns crm_id.
+        """
+        if not self.api_key:
+            return None
+        crm_id = await self.upsert_account(business)
+        if not crm_id:
+            return None
+        subject = draft_subject or f"LeadBeast approved opener (score {score:.0f}, class {cls})"
+        body = f"**{subject}**\n\n{draft_body}"
+        if contact:
+            body += f"\n\n---\nContact: {contact.name or '?'} <{contact.email or 'no-email'}>"
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.post(
+                    f"{self.url}/api/v1/Note",
+                    headers=self._headers(),
+                    json={
+                        "type": "Post",
+                        "parentType": "Account",
+                        "parentId": crm_id,
+                        "post": body,
+                    },
+                )
+        except Exception as e:
+            logger.warning("espocrm.push_draft_note_failed", error=str(e))
+        return crm_id

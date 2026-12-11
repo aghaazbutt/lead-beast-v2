@@ -348,6 +348,13 @@ async def rich_business_360(
             if tool:
                 marketing_tools.append(f"{sig}: {tool}")
 
+    # CRM sync status (shown as a pill in the right rail)
+    from leadbeast.core.models import CrmSync as _CrmSync
+    crm_syncs = (await session.execute(
+        select(_CrmSync).where(_CrmSync.business_id == business_id)
+        .order_by(_CrmSync.last_synced_at.desc()).limit(3)
+    )).scalars().all()
+
     return {
         "business": biz,
         "snapshot": snap,
@@ -362,4 +369,7 @@ async def rich_business_360(
         "contacts": contacts,
         "operating_style": operating_style,
         "marketing_tools": marketing_tools,
+        "crm_syncs": [{
+            "crm": c.crm, "crm_id": c.crm_id, "synced_at": c.last_synced_at
+        } for c in crm_syncs],
     }
