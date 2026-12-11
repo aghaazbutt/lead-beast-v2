@@ -56,6 +56,23 @@
 </div>
 {% endif %}
 
+{% if c.waiting > 0 %}
+<div class="card card-accent" style="padding:1rem 1.25rem;">
+  <div class="flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem;">
+    <div>
+      <strong>{{ c.waiting }} businesses discovered, waiting to be processed</strong>
+      <div class="muted" style="font-size:0.85rem;">
+        Processing runs ~25 detectors per business (enrichment + site crawl + Groq extraction + scoring + draft).
+        Takes ~15 sec each on the worker.
+      </div>
+    </div>
+    <form method="post" action="/campaigns/{{ c.id }}/process-all" style="margin:0;">
+      <button class="btn" type="submit">⚙️ Process all {{ c.waiting }} now</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 <div class="stat-row">
   <div class="stat-card"><label>Scored</label><span class="stat-value">{{ c.scored }}</span></div>
   <div class="stat-card"><label>Class A</label><span class="stat-value">{{ c.class_counts.A or 0 }}</span></div>

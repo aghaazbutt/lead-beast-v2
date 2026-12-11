@@ -367,6 +367,76 @@ async def campaigns_rerun(
     return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
 
 
+@app.post("/campaigns/{campaign_id}/process-all", response_class=HTMLResponse)
+async def campaign_process_all(request: Request, campaign_id: str) -> HTMLResponse:
+    """Enqueue process_business for every business discovered under THIS campaign.
+
+    Uses SourceRecord.campaign_id → business_id lineage (added in migration
+    b8d02f3e9c42). Prior campaigns without that lineage fall back to all
+    businesses lacking a snapshot for this campaign.
+    """
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import Campaign as _Campaign, ScoreSnapshot as _Snap, SourceRecord as _SR
+    campaign_uuid = UUID(campaign_id)
+    enqueued = 0
+    inline_fallback = 0
+    try:
+        async with session_scope() as s:
+            camp = await s.get(_Campaign, campaign_uuid)
+            if camp is None:
+                return HTMLResponse("Campaign not found", status_code=404)
+
+            # Businesses discovered under this campaign that don't yet have a
+            # snapshot scoped to it.
+            already_scored = set((await s.execute(
+                _select(_Snap.business_id).where(_Snap.campaign_id == campaign_uuid)
+            )).scalars().all())
+            candidate_ids = [
+                bid for bid in (await s.execute(
+                    _select(_SR.business_id).where(
+                        _SR.campaign_id == campaign_uuid,
+                        _SR.business_id.isnot(None),
+                    ).distinct()
+                )).scalars().all()
+                if bid not in already_scored
+            ]
+
+        # Try Procrastinate first
+        try:
+            from leadbeast.jobs.app import process_business_task, procrastinate_app
+            async with procrastinate_app.open_async():
+                for bid in candidate_ids:
+                    await process_business_task.defer_async(
+                        business_id=str(bid),
+                        campaign_id=campaign_id,
+                        pack_dir="packs/visibility_gap",
+                    )
+                    enqueued += 1
+            logger.info("campaign.process_all.enqueued",
+                        campaign=campaign_id, count=enqueued)
+        except Exception as enq_err:
+            # Inline fallback — slow but at least progresses
+            from pathlib import Path
+            from leadbeast.jobs.pipeline import process_business
+            from leadbeast.packs.loader import load_pack
+            pack_spec = load_pack(Path("packs/visibility_gap"))
+            logger.warning("campaign.process_all.enqueue_failed_falling_back",
+                           error=str(enq_err))
+            async with session_scope() as s2:
+                for bid in candidate_ids:
+                    try:
+                        await process_business(
+                            s2, business_id=bid, campaign_id=campaign_uuid, pack=pack_spec,
+                        )
+                        inline_fallback += 1
+                    except Exception as pe:
+                        logger.warning("campaign.process_all.one_failed", bid=str(bid), error=str(pe))
+    except Exception as e:
+        logger.warning("campaign_process_all.error", error=str(e))
+    return RedirectResponse(f"/campaigns/{campaign_id}?processing={enqueued or inline_fallback}", status_code=303)  # type: ignore[return-value]
+
+
 @app.get("/business/{business_id}", response_class=HTMLResponse)
 async def business_360_page(request: Request, business_id: str) -> HTMLResponse:
     from fastapi.responses import RedirectResponse

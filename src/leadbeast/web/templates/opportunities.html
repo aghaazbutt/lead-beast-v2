@@ -46,9 +46,16 @@
       They've been discovered but need the ~25 detectors to run before they can be scored and ranked.
     </p>
   </div>
-  <form method="post" action="/campaigns/process-all" style="margin:0;">
-    <button class="btn" type="submit">⚙️ Process all {{ unprocessed }} now</button>
-  </form>
+  <div class="flex gap-sm" style="flex-wrap:wrap;">
+    {% if active_campaign_id %}
+    <form method="post" action="/campaigns/{{ active_campaign_id }}/process-all" style="margin:0;">
+      <button class="btn" type="submit">⚙️ Process this campaign</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/campaigns/process-all" style="margin:0;">
+      <button class="btn secondary" type="submit">⚙️ Process all {{ unprocessed }} (global)</button>
+    </form>
+  </div>
 </div>
 {% endif %}
 

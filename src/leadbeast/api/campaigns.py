@@ -152,6 +152,17 @@ async def campaign_detail(
             "confidence": sn.confidence,
         })
 
+    # Discovered-but-not-scored-in-this-campaign — the number for the
+    # "Process all N" button on the detail page
+    scored_bids = {sn.business_id for sn in snaps}
+    discovered_bids = set((await session.execute(
+        select(SourceRecord.business_id).where(
+            SourceRecord.campaign_id == c.id,
+            SourceRecord.business_id.isnot(None),
+        ).distinct()
+    )).scalars().all())
+    waiting = len(discovered_bids - scored_bids)
+
     return {
         "id": str(c.id),
         "name": c.name,
@@ -167,6 +178,8 @@ async def campaign_detail(
         "scored": len(snaps),
         "class_counts": class_counts,
         "top": top,
+        "discovered": len(discovered_bids),
+        "waiting": waiting,
     }
 
 
