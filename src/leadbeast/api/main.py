@@ -32,11 +32,18 @@ from leadbeast.web.plain_labels import plain as _plain, plain_state as _plain_st
 templates.env.filters["plain"] = _plain
 templates.env.filters["plain_state"] = _plain_state
 
+# SSE endpoints for live updates on long-running worker tasks
+from leadbeast.api.events import router as _events_router
+# will be included below after `app` is created
+
 app = FastAPI(
     title="LeadBeast",
     version="0.1.0",
     description="Personal, offer-first lead discovery engine",
 )
+
+# Mount SSE routes
+app.include_router(_events_router)
 
 if _STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")

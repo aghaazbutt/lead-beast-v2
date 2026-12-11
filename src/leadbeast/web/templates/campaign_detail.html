@@ -74,11 +74,48 @@
 {% endif %}
 
 <div class="stat-row">
-  <div class="stat-card"><label>Scored</label><span class="stat-value">{{ c.scored }}</span></div>
-  <div class="stat-card"><label>Class A</label><span class="stat-value">{{ c.class_counts.A or 0 }}</span></div>
-  <div class="stat-card"><label>Class B</label><span class="stat-value">{{ c.class_counts.B or 0 }}</span></div>
-  <div class="stat-card"><label>Review</label><span class="stat-value">{{ c.class_counts.review or 0 }}</span></div>
+  <div class="stat-card"><label>Scored</label><span class="stat-value" id="sse-scored">{{ c.scored }}</span></div>
+  <div class="stat-card"><label>Class A</label><span class="stat-value" id="sse-cls-a">{{ c.class_counts.A or 0 }}</span></div>
+  <div class="stat-card"><label>Class B</label><span class="stat-value" id="sse-cls-b">{{ c.class_counts.B or 0 }}</span></div>
+  <div class="stat-card"><label>Review</label><span class="stat-value" id="sse-cls-review">{{ c.class_counts.review or 0 }}</span></div>
 </div>
+
+<!-- Live update bar -->
+<div id="sse-bar" style="display:none; padding:0.4rem 0.9rem; border-radius:999px; background:var(--primary-soft); color:var(--primary); font-size:0.78rem; margin-bottom:1rem; display:inline-block;">
+  <span id="sse-dot" style="display:inline-block; width:8px; height:8px; background:#0F6E4F; border-radius:999px; vertical-align:middle; margin-right:6px; animation:pulse 1.5s infinite;"></span>
+  <span id="sse-msg">Connecting live updates…</span>
+</div>
+<style>@keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.3 } }</style>
+
+<script>
+(function(){
+  const bar = document.getElementById('sse-bar');
+  bar.style.display = 'inline-block';
+  const es = new EventSource('/events/campaign/{{ c.id }}');
+  es.onopen = () => document.getElementById('sse-msg').textContent = 'Live · updating every 3s';
+  es.onerror = () => {
+    document.getElementById('sse-msg').textContent = 'Reconnecting…';
+    document.getElementById('sse-dot').style.background = '#8A5F17';
+  };
+  es.onmessage = (ev) => {
+    try {
+      const d = JSON.parse(ev.data);
+      if (d.error) return;
+      const prev = parseInt(document.getElementById('sse-scored').textContent, 10) || 0;
+      document.getElementById('sse-scored').textContent = d.scored;
+      document.getElementById('sse-cls-a').textContent = d.class_counts.A || 0;
+      document.getElementById('sse-cls-b').textContent = d.class_counts.B || 0;
+      document.getElementById('sse-cls-review').textContent = d.class_counts.review || 0;
+      if (d.scored !== prev) {
+        document.getElementById('sse-msg').innerHTML = `Live · scored +${d.scored - prev} since last tick`;
+        document.getElementById('sse-dot').style.background = '#0F6E4F';
+      }
+    } catch (e) {}
+  };
+  // Close after 2 min; new page will open a fresh connection
+  setTimeout(() => es.close(), 115000);
+})();
+</script>
 
 <div style="display:grid; grid-template-columns: 1fr 1.5fr; gap:1.5rem;">
 

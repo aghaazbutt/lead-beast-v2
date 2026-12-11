@@ -22,11 +22,11 @@
 <div class="stat-row">
   <div class="stat-card">
     <label>Businesses discovered</label>
-    <span class="stat-value">{{ stats.businesses }}</span>
+    <span class="stat-value" id="sse-biz">{{ stats.businesses }}</span>
   </div>
   <div class="stat-card">
     <label>Scored</label>
-    <span class="stat-value">{{ stats.scored }}</span>
+    <span class="stat-value" id="sse-scored">{{ stats.scored }}</span>
   </div>
   <div class="stat-card">
     <label>Waiting to process</label>
@@ -34,9 +34,46 @@
   </div>
   <div class="stat-card">
     <label>Class A + B</label>
-    <span class="stat-value">{{ stats.class_a_b }}</span>
+    <span class="stat-value" id="sse-ab">{{ stats.class_a_b }}</span>
   </div>
 </div>
+
+<!-- Live bar + SSE handler -->
+<div id="sse-bar" style="display:inline-block; padding:0.4rem 0.9rem; border-radius:999px; background:var(--primary-soft); color:var(--primary); font-size:0.78rem; margin-bottom:1rem;">
+  <span id="sse-dot" style="display:inline-block; width:8px; height:8px; background:#0F6E4F; border-radius:999px; vertical-align:middle; margin-right:6px; animation:pulse 1.5s infinite;"></span>
+  <span id="sse-msg">Connecting live updates…</span>
+  <a href="#" onclick="window.location.reload(); return false;" style="margin-left:0.75rem; font-size:0.78rem;">Reload table</a>
+</div>
+<style>@keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.3 } }</style>
+
+<script>
+(function(){
+  const url = '/events/opportunities{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}';
+  const es = new EventSource(url);
+  let prevScored = {{ stats.scored }};
+  es.onopen = () => document.getElementById('sse-msg').textContent = 'Live · updating every 3s';
+  es.onerror = () => {
+    document.getElementById('sse-msg').textContent = 'Reconnecting…';
+    document.getElementById('sse-dot').style.background = '#8A5F17';
+  };
+  es.onmessage = (ev) => {
+    try {
+      const d = JSON.parse(ev.data);
+      if (!d.stats) return;
+      document.getElementById('sse-biz').textContent = d.stats.businesses;
+      document.getElementById('sse-scored').textContent = d.stats.scored;
+      document.getElementById('sse-ab').textContent = d.stats.class_a_b;
+      if (d.stats.scored !== prevScored) {
+        const diff = d.stats.scored - prevScored;
+        document.getElementById('sse-msg').innerHTML =
+          `Live · ${diff > 0 ? '+' : ''}${diff} newly scored · <a href="#" onclick="window.location.reload(); return false;" style="font-weight:600;">Reload to see them</a>`;
+        prevScored = d.stats.scored;
+      }
+    } catch (e) {}
+  };
+  setTimeout(() => es.close(), 115000);
+})();
+</script>
 
 {% if unprocessed and unprocessed > 0 %}
 <div class="card card-accent flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem;">
