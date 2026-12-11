@@ -33,8 +33,14 @@
         <div class="flex gap-sm" style="margin-top:8px; flex-wrap:wrap;">
           <a class="btn" href="/business/{{ a.business_id }}" style="padding:6px 12px; font-size:0.82rem;">Open Business 360</a>
           <a class="btn secondary" href="/business/{{ a.business_id }}#draft" style="padding:6px 12px; font-size:0.82rem;">Draft a message</a>
-          <button class="btn secondary" style="padding:6px 12px; font-size:0.82rem;">Snooze</button>
-          <button class="btn secondary" style="padding:6px 12px; font-size:0.82rem;">Not a fit</button>
+          <form method="post" action="/alerts/{{ a.id }}/feedback" style="display:inline;">
+            <input type="hidden" name="kind" value="snooze">
+            <button class="btn secondary" type="submit" style="padding:6px 12px; font-size:0.82rem;">Snooze</button>
+          </form>
+          <form method="post" action="/alerts/{{ a.id }}/feedback" style="display:inline;">
+            <input type="hidden" name="kind" value="not_a_fit">
+            <button class="btn secondary" type="submit" style="padding:6px 12px; font-size:0.82rem;">Not a fit</button>
+          </form>
         </div>
       </div>
       {% endfor %}

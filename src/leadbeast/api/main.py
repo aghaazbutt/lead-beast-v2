@@ -694,6 +694,15 @@ async def campaign_discover(
     lat: str = Form(""),
     lng: str = Form(""),
     pack: str = Form("visibility_gap"),
+    # Step 1: offer + pricing
+    offer_choice: str = Form("visibility_audit"),  # visibility_audit | website_rebuild | custom
+    monthly_fee: str = Form(""),
+    customer_value: str = Form(""),
+    # Step 2: ideal-customer refinements (chips)
+    size_band: str = Form("1-25"),
+    gap_classes: list[str] = Form(default=[]),
+    operating_style_pref: str = Form(""),
+    qualification_chips: list[str] = Form(default=[]),
 ) -> HTMLResponse:
     """Step 1 only: discover businesses + resolve identities. No detectors or scoring.
     Shows the raw list so the operator can pick which to process."""
@@ -723,13 +732,47 @@ async def campaign_discover(
     filters = filters_for_trade(trade)
     pack_spec = load_pack(Path(f"packs/{pack}"))
 
+    # Parse monthly fee + customer value from the Step-1 form inputs.
+    def _money(raw: str, fallback: float) -> float:
+        try:
+            return float("".join(c for c in (raw or "") if c.isdigit() or c == "."))
+        except Exception:
+            return fallback
+        return fallback
+
+    offer_name_map = {
+        "visibility_audit": "Visibility audit and fix",
+        "website_rebuild": "Website rebuild",
+        "custom": "Custom offer",
+    }
+    chosen_offer_name = offer_name_map.get(offer_choice, "Visibility audit and fix")
+    chosen_fee = _money(monthly_fee, 149.0)
+    chosen_cv_low = _money(customer_value, 0.0)
+    # Parse customer value range like "$357 – $745" into low+high
+    cv_low = cv_high = 0.0
+    import re as _re
+    cv_nums = _re.findall(r"[\d.]+", customer_value or "")
+    if cv_nums:
+        cv_low = float(cv_nums[0])
+        cv_high = float(cv_nums[1]) if len(cv_nums) > 1 else cv_low
+
+    # Size band determines pack choice (1-25 default pack, 5-150 → separate)
+    size_min, size_max = (1, 25)
+    if "5-150" in (size_band or "") or "150" in (size_band or ""):
+        size_min, size_max = (5, 150)
+
     try:
         async with session_scope() as s:
-            offer = (await s.execute(select(Offer))).scalars().first()
+            # Offer: reuse a matching one if it exists, otherwise create a new one
+            offer = (await s.execute(
+                select(Offer).where(Offer.name == chosen_offer_name).limit(1)
+            )).scalars().first()
             if offer is None:
                 offer = Offer(
-                    name="Visibility audit and fix",
-                    monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
+                    name=chosen_offer_name,
+                    monthly_fee=chosen_fee,
+                    customer_value_low=cv_low or 357.0,
+                    customer_value_high=cv_high or 745.0,
                 )
                 s.add(offer); await s.flush()
             pack_row = (await s.execute(
@@ -737,15 +780,25 @@ async def campaign_discover(
             )).scalar_one_or_none()
             if pack_row is None:
                 raise RuntimeError(f"pack {pack} not seeded.")
+            # Campaign name reflects the offer choice + classes picked
+            gap_tag = ",".join(c[0] for c in gap_classes) if gap_classes else ""
+            name_parts = [f"{trade} @ {area or f'{final_lat:.3f},{final_lng:.3f}'}"]
+            if chosen_offer_name != "Visibility audit and fix":
+                name_parts.append(f"[{chosen_offer_name}]")
+            if gap_tag:
+                name_parts.append(f"gap={gap_tag}")
             campaign = Campaign(
                 id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
-                name=f"{trade} @ {area or f'{final_lat:.3f},{final_lng:.3f}'} r={radius_km}km",
+                name=" ".join(name_parts) + f" r={radius_km}km",
                 area=area or f"{final_lat},{final_lng}",
-                size_min=pack_spec.size_min, size_max=pack_spec.size_max,
+                size_min=size_min, size_max=size_max,
                 score_threshold=70, status="discovering",
             )
             s.add(campaign); await s.flush()
             campaign_id_str = str(campaign.id)
+            logger.info("campaign.created_with_chips", campaign=campaign_id_str,
+                        offer=chosen_offer_name, size_band=size_band,
+                        gap_classes=gap_classes, qualification=qualification_chips)
 
         # Try to enqueue discovery on the Procrastinate worker (non-blocking).
         enqueued_via_worker = False
@@ -1439,6 +1492,70 @@ async def watch_create(
         logger.warning("watch_create.error", error=str(e))
     from fastapi.responses import RedirectResponse
     return RedirectResponse("/alerts", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/alerts/{alert_id}/feedback", response_class=JSONResponse)
+async def alerts_feedback(alert_id: str, kind: str = Form(...)) -> JSONResponse:
+    """Record 'not_a_fit' or 'snooze' feedback for a Panic alert."""
+    from leadbeast.core.models import AlertFeedback
+    if kind not in ("not_a_fit", "snooze", "mute_watch", "acted"):
+        return JSONResponse({"ok": False, "error": "bad_kind"}, status_code=400)
+    try:
+        async with session_scope() as s:
+            s.add(AlertFeedback(alert_id=UUID(alert_id), kind=kind))
+        return JSONResponse({"ok": True, "kind": kind})
+    except Exception as e:
+        logger.warning("alerts.feedback_error", error=str(e))
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.post("/business/{business_id}/won", response_class=HTMLResponse)
+async def business_mark_won(
+    request: Request, business_id: str,
+    monthly_fee: float = Form(0.0),
+    notes: str = Form(""),
+) -> HTMLResponse:
+    """Mark a business as a won customer — writes Outcome + CustomerRecord rows."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select as _select
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import (
+        Campaign as _Camp, CustomerRecord, Outcome as _Out, ScoreSnapshot as _Snap,
+    )
+    try:
+        biz_uuid = UUID(business_id)
+        async with session_scope() as s:
+            snap = (await s.execute(
+                _select(_Snap).where(_Snap.business_id == biz_uuid)
+                .order_by(_Snap.created_at.desc()).limit(1)
+            )).scalar_one_or_none()
+            if snap is None:
+                return HTMLResponse("Score this business first before marking won", status_code=400)
+            s.add(_Out(
+                business_id=biz_uuid,
+                campaign_id=snap.campaign_id,
+                result="won",
+                reason_code="operator_marked",
+                value_cents=int(monthly_fee * 100),
+            ))
+            # Upsert the CustomerRecord (business_id is unique)
+            existing = (await s.execute(
+                _select(CustomerRecord).where(CustomerRecord.business_id == biz_uuid)
+            )).scalar_one_or_none()
+            if existing is None:
+                camp = await s.get(_Camp, snap.campaign_id)
+                s.add(CustomerRecord(
+                    id=new_id(),
+                    business_id=biz_uuid,
+                    offer_id=camp.offer_id if camp else None,
+                    status="active",
+                    monthly_fee=monthly_fee if monthly_fee > 0 else None,
+                    notes=notes or None,
+                ))
+    except Exception as e:
+        logger.warning("business_won.error", error=str(e))
+        return HTMLResponse(f"Error: {e}", status_code=500)
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 
 @app.post("/alerts/evaluate", response_class=JSONResponse)

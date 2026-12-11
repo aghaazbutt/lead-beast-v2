@@ -333,6 +333,21 @@
   </div>
 </div>
 
+<!-- Mark-as-won — M11 close-the-loop -->
+<div class="card">
+  <h3 class="mt-0">Won this lead?</h3>
+  <form method="post" action="/business/{{ business_id }}/won" style="font-size:0.85rem;">
+    <label class="field">Monthly fee ($/mo, optional)</label>
+    <input type="number" name="monthly_fee" step="0.01" placeholder="e.g. 149" style="padding:0.4rem 0.6rem;">
+    <label class="field mt-sm">Notes</label>
+    <input type="text" name="notes" placeholder="How did it close?" style="padding:0.4rem 0.6rem;">
+    <button class="btn mt-sm" type="submit" style="padding:0.4rem 0.9rem; width:100%;">✓ Mark as won</button>
+  </form>
+  <p class="muted mt-sm" style="font-size:0.75rem; margin-bottom:0;">
+    Writes an Outcome(result=won) row and promotes to the Customers directory.
+  </p>
+</div>
+
 {% if crm_syncs %}
 <div class="card">
   <h3 class="mt-0">CRM sync</h3>

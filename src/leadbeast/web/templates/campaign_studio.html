@@ -91,22 +91,24 @@
   <h2 class="mt-0">Step 1. What are you selling?</h2>
   <p class="muted mt-0" style="margin-bottom:1rem;">Pick a ready offer or describe your own. The ideal customer follows from this.</p>
   <div class="offer-picker">
-    <div class="offer-card selected" data-offer="visibility_audit">
+    <div class="offer-card selected" data-offer="visibility_audit" onclick="pickOffer(this)">
       <h3>Visibility audit and fix</h3>
       <p>Listing, website and local ranking. Best for busy but invisible businesses.</p>
       <span class="selected-label">✓ Selected</span>
     </div>
-    <div class="offer-card" data-offer="website_rebuild">
+    <div class="offer-card" data-offer="website_rebuild" onclick="pickOffer(this)">
       <h3>Website rebuild</h3>
       <p>For businesses with a weak or old site.</p>
       <span class="selected-label">✓ Selected</span>
     </div>
-    <div class="offer-card" data-offer="custom">
+    <div class="offer-card" data-offer="custom" onclick="pickOffer(this)">
       <h3>Your own offer</h3>
       <p>Describe it and its price. LeadBeast builds a custom ideal customer.</p>
       <span class="selected-label">✓ Selected</span>
     </div>
   </div>
+  <!-- hidden field posted with the chosen offer card -->
+  <input type="hidden" name="offer_choice" id="offer_choice" value="visibility_audit">
 
   <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; margin-top: 1.25rem;">
     <div>
@@ -139,23 +141,23 @@
   <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
     <div>
       <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Size (pick one pack)</div>
-      <div class="chip-pick">
-        <span class="pill-opt active">1-25 people (default)</span>
-        <span class="pill-opt">5-150 people (second tier)</span>
+      <div class="chip-pick pill-group" data-field="size_band" data-single="true">
+        <span class="pill-opt active" data-value="1-25">1-25 people (default)</span>
+        <span class="pill-opt" data-value="5-150">5-150 people (second tier)</span>
       </div>
     </div>
     <div>
       <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Visibility gap classes</div>
-      <div class="chip-pick">
-        <span class="pill-opt active">A Invisible</span>
-        <span class="pill-opt active">B Weak site</span>
-        <span class="pill-opt active">C Unranked</span>
+      <div class="chip-pick pill-group" data-field="gap_classes">
+        <span class="pill-opt active" data-value="A_Invisible">A Invisible</span>
+        <span class="pill-opt active" data-value="B_WeakSite">B Weak site</span>
+        <span class="pill-opt active" data-value="C_Unranked">C Unranked</span>
       </div>
     </div>
     <div>
       <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Operating style</div>
-      <div class="chip-pick">
-        <span class="pill-opt active">Non-tech first, tech allowed</span>
+      <div class="chip-pick pill-group" data-field="operating_style_pref" data-single="true">
+        <span class="pill-opt active" data-value="non_tech_first">Non-tech first, tech allowed</span>
       </div>
     </div>
   </div>
@@ -167,12 +169,12 @@
     </div>
     <div>
       <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Basic qualification (gate, not score)</div>
-      <div class="chip-pick">
-        <span class="pill-opt active">Open for business</span>
-        <span class="pill-opt active">Not a franchise/national brand</span>
-        <span class="pill-opt">License active (if applicable)</span>
-        <span class="pill-opt">20+ Google reviews</span>
-        <span class="pill-opt">3.5+ Google rating</span>
+      <div class="chip-pick pill-group" data-field="qualification_chips">
+        <span class="pill-opt active" data-value="open_for_business">Open for business</span>
+        <span class="pill-opt active" data-value="not_franchise">Not a franchise/national brand</span>
+        <span class="pill-opt" data-value="licence_active">License active (if applicable)</span>
+        <span class="pill-opt" data-value="reviews_20plus">20+ Google reviews</span>
+        <span class="pill-opt" data-value="rating_3_5plus">3.5+ Google rating</span>
       </div>
       <p class="muted mt-sm" style="font-size:0.78rem;">
         Fails lower the score or exclude; a business with no website is never excluded here — that is the invisible gap this pack exists to find.
@@ -273,16 +275,48 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // Offer card picker
-  document.querySelectorAll('.offer-card').forEach(c => {
-    c.addEventListener('click', () => {
-      document.querySelectorAll('.offer-card').forEach(x => x.classList.remove('selected'));
-      c.classList.add('selected');
+  // Offer card picker — writes the hidden offer_choice field
+  function pickOffer(el) {
+    document.querySelectorAll('.offer-card').forEach(x => x.classList.remove('selected'));
+    el.classList.add('selected');
+    document.getElementById('offer_choice').value = el.dataset.offer || 'visibility_audit';
+  }
+  window.pickOffer = pickOffer;
+
+  // Pill toggles — single-select for radio-style groups, multi for others
+  document.querySelectorAll('.pill-group').forEach(group => {
+    const single = group.dataset.single === 'true';
+    group.querySelectorAll('.pill-opt').forEach(p => {
+      p.addEventListener('click', () => {
+        if (single) group.querySelectorAll('.pill-opt').forEach(x => x.classList.remove('active'));
+        p.classList.toggle('active');
+        syncHidden(group);
+      });
     });
+    syncHidden(group);
   });
-  // Pill toggles
+
+  function syncHidden(group) {
+    const fieldName = group.dataset.field;
+    if (!fieldName) return;
+    // Remove existing hidden inputs for this field
+    document.querySelectorAll(`input[type=hidden][data-src-field="${fieldName}"]`).forEach(x => x.remove());
+    const form = group.closest('form');
+    group.querySelectorAll('.pill-opt.active').forEach(p => {
+      const inp = document.createElement('input');
+      inp.type = 'hidden';
+      inp.name = fieldName;
+      inp.value = p.dataset.value || p.textContent.trim();
+      inp.dataset.srcField = fieldName;
+      form.appendChild(inp);
+    });
+  }
+
+  // Legacy toggle for any raw .pill-opt without .pill-group wrapper
   document.querySelectorAll('.pill-opt').forEach(p => {
-    p.addEventListener('click', () => p.classList.toggle('active'));
+    if (!p.closest('.pill-group')) {
+      p.addEventListener('click', () => p.classList.toggle('active'));
+    }
   });
 
   const DEFAULT_CENTER = [42.6526, -73.7562];
