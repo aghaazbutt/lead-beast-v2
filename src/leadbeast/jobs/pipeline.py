@@ -32,6 +32,7 @@ from leadbeast.core.models import (
     ScoreSnapshot,
     SourceRecord,
 )
+from leadbeast.detectors.about_page_extractor import AboutPageExtractor
 from leadbeast.detectors.agency.email_capture import EmailCapturePresent
 from leadbeast.detectors.agency.ssl_present import SSLPresent
 from leadbeast.detectors.base import DetectorContext
@@ -313,6 +314,7 @@ _DETECTORS = [
     SocialLinks(),
     HelpSeeking(),
     HiringPressure(),
+    AboutPageExtractor(),  # Groq LLM extraction — replaces LinkedIn + YP research tasks
 ]
 
 # Detectors that need the DB session to read historical evidence (ledger-backed).
