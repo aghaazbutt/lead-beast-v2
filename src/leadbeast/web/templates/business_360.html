@@ -126,7 +126,10 @@
     <tbody>
       {% for e in evidence[:20] %}
       <tr>
-        <td><code>{{ e.signal }}</code></td>
+        <td>
+          <strong>{{ e.signal | plain }}</strong>
+          <br><code style="font-size:0.7rem; color:var(--text-faint);">{{ e.signal }}</code>
+        </td>
         <td>
           {% if e.state == 'observed_yes' %}<span class="state-badge yes">Observed: Yes</span>
           {% elif e.state == 'observed_no' %}<span class="state-badge no">Observed: No</span>

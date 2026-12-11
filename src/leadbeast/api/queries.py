@@ -37,14 +37,16 @@ class OpportunityRow:
 
 async def opportunity_rows(
     session: AsyncSession, *,
-    limit: int = 100,
+    limit: int = 50,
+    offset: int = 0,
     campaign_id: UUID | None = None,
     cls_filter: str | None = None,
     gap_filter: str | None = None,
+    sort: str = "score_desc",
 ) -> list[OpportunityRow]:
-    """Latest score_snapshot per business, sorted by total DESC.
+    """Latest score_snapshot per business, sorted + paginated.
 
-    Optional filters: campaign_id, cls (A/B/C/D/review), gap (substring).
+    sort: score_desc | score_asc | name_asc | name_desc | cls_asc | cls_desc
     """
     subq = (
         select(
@@ -54,13 +56,22 @@ async def opportunity_rows(
         .group_by(ScoreSnapshot.business_id)
         .subquery()
     )
+    sort_map = {
+        "score_desc": ScoreSnapshot.total.desc(),
+        "score_asc": ScoreSnapshot.total.asc(),
+        "name_asc": Business.canonical_name.asc(),
+        "name_desc": Business.canonical_name.desc(),
+        "cls_asc": ScoreSnapshot.cls.asc(),
+        "cls_desc": ScoreSnapshot.cls.desc(),
+    }
     stmt = (
         select(ScoreSnapshot, Business)
         .join(subq, (ScoreSnapshot.business_id == subq.c.business_id)
                    & (ScoreSnapshot.created_at == subq.c.latest_at))
         .join(Business, Business.id == ScoreSnapshot.business_id)
-        .order_by(ScoreSnapshot.total.desc())
-        .limit(limit)
+        .order_by(sort_map.get(sort, ScoreSnapshot.total.desc()))
+        .offset(max(0, offset))
+        .limit(min(200, max(1, limit)))
     )
     if campaign_id is not None:
         stmt = stmt.where(ScoreSnapshot.campaign_id == campaign_id)

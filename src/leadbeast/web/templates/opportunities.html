@@ -94,10 +94,18 @@
 <div class="card" style="padding:0;">
   <table class="data">
     <thead>
+      {% macro sort_link(col, label, extra_style='') %}
+        {% set desc = col + '_desc' %}
+        {% set asc = col + '_asc' %}
+        {% set next_sort = asc if active_sort == desc else desc %}
+        {% set arrow = ' ↓' if active_sort == desc else (' ↑' if active_sort == asc else '') %}
+        <a href="?sort={{ next_sort }}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}"
+           style="color:inherit; text-decoration:none; {{ extra_style }}">{{ label }}{{ arrow }}</a>
+      {% endmacro %}
       <tr>
-        <th style="padding-left:1.25rem;">Business</th>
-        <th>Class</th>
-        <th>Score</th>
+        <th style="padding-left:1.25rem;">{{ sort_link('name', 'Business') }}</th>
+        <th>{{ sort_link('cls', 'Class') }}</th>
+        <th>{{ sort_link('score', 'Score') }}</th>
         <th>Gap and offer</th>
         <th>Status</th>
         <th style="padding-right:1.25rem;">Actions</th>
@@ -140,6 +148,21 @@
     </tbody>
   </table>
 </div>
+<!-- Pager -->
+{% if page > 1 or has_next_page %}
+<div class="card flex flex-between flex-center" style="padding:0.75rem 1.25rem; margin-top:0;">
+  <span class="muted" style="font-size:0.85rem;">Page {{ page }} · showing {{ rows|length }}</span>
+  <div class="flex gap-sm">
+    {% if page > 1 %}
+    <a class="btn secondary" href="?page={{ page - 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}" style="padding:4px 12px; font-size:0.82rem;">← Previous</a>
+    {% endif %}
+    {% if has_next_page %}
+    <a class="btn secondary" href="?page={{ page + 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}" style="padding:4px 12px; font-size:0.82rem;">Next →</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 {% else %}
 <div class="card" style="text-align:center; padding:3rem 1rem;">
   <h2 class="mt-0">No scored businesses yet</h2>

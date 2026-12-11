@@ -27,6 +27,10 @@ _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "web" / "templates"
 _STATIC_DIR = Path(__file__).resolve().parent.parent / "web" / "static"
 
 templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+# Register plain-label filters so templates can call {{ 'has_website' | plain }}
+from leadbeast.web.plain_labels import plain as _plain, plain_state as _plain_state
+templates.env.filters["plain"] = _plain
+templates.env.filters["plain_state"] = _plain_state
 
 app = FastAPI(
     title="LeadBeast",
@@ -124,6 +128,9 @@ async def opportunities(
     campaign: str | None = None,
     cls: str | None = None,
     gap: str | None = None,
+    sort: str = "score_desc",
+    page: int = 1,
+    per_page: int = 50,
 ) -> HTMLResponse:
     from sqlalchemy import select as _select
     from leadbeast.api.campaigns import unprocessed_count
@@ -136,11 +143,15 @@ async def opportunities(
             campaign_uuid = None
     campaign_name = None
     campaigns_for_dropdown: list[dict] = []
+    page = max(1, int(page))
+    per_page = min(200, max(10, int(per_page)))
+    offset = (page - 1) * per_page
     try:
         async with session_scope() as s:
             rows = await opportunity_rows(
-                s, limit=100, campaign_id=campaign_uuid,
-                cls_filter=cls, gap_filter=gap,
+                s, limit=per_page, offset=offset,
+                campaign_id=campaign_uuid,
+                cls_filter=cls, gap_filter=gap, sort=sort,
             )
             stats = await opportunity_stats(s, campaign_id=campaign_uuid)
             unprocessed = await unprocessed_count(s)
@@ -169,6 +180,10 @@ async def opportunities(
             "active_campaign_name": campaign_name,
             "active_cls": cls or "",
             "active_gap": gap or "",
+            "active_sort": sort,
+            "page": page,
+            "per_page": per_page,
+            "has_next_page": len(rows) == per_page,
         },
     )
 

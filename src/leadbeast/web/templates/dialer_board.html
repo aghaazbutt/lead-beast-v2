@@ -27,6 +27,10 @@
   <div class="stat-card"><label>Interested</label><span class="stat-value" style="color:#0F6E4F;">{{ counts.interested or 0 }}</span></div>
 </div>
 
+<div class="card" style="padding:0.6rem 1rem; margin-bottom:1rem; font-size:0.85rem;">
+  <span id="session-stats" class="muted">Session: no calls logged yet.</span>
+</div>
+
 {% if rows %}
 <div style="display:grid; grid-template-columns: 1fr 1.5fr; gap:1rem;">
   <!-- Queue list -->
@@ -97,7 +101,7 @@
       {% endif %}
 
       <h3 style="margin-top:1.25rem;">Log the call</h3>
-      <form method="post" action="/dialer/{{ r.business_id }}/log">
+      <form method="post" action="/dialer/{{ r.business_id }}/log" class="dialer-log-form" data-idx="{{ loop.index0 }}">
         <div style="display:grid; grid-template-columns: 1fr 100px; gap:8px;">
           <select name="outcome" required style="padding:10px; border:1px solid var(--border); border-radius:6px;">
             <option value="connected">Connected — had a conversation</option>
@@ -113,9 +117,11 @@
         </div>
         <textarea name="notes" rows="3" placeholder="What did they say? Any objections?"
                   style="width:100%; margin-top:8px; padding:10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;"></textarea>
-        <div style="margin-top:8px;">
-          <button class="btn" type="submit" style="font-size:14px; padding:10px 18px;">✅ Log call</button>
-          <a class="btn secondary" href="/business/{{ r.business_id }}" style="margin-left:0.5rem;">Open 360</a>
+        <input type="hidden" name="next" value="">
+        <div class="flex gap-sm" style="margin-top:8px; flex-wrap:wrap;">
+          <button class="btn" type="submit" data-next="1" style="font-size:14px; padding:10px 18px;">✅ Log + Next call</button>
+          <button class="btn secondary" type="submit" style="font-size:14px; padding:10px 18px;">Log only</button>
+          <a class="btn secondary" href="/business/{{ r.business_id }}" style="margin-left:auto;">Open 360</a>
         </div>
       </form>
 
@@ -155,6 +161,59 @@
   }
   autoSelect();
   window.addEventListener('hashchange', autoSelect);
+
+  // Session stats (survives reloads via localStorage)
+  const SESSION_KEY = "lb_dialer_session";
+  function loadSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; }
+  }
+  function saveSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
+  function bumpSession(outcome) {
+    const s = loadSession();
+    s.total = (s.total || 0) + 1;
+    s[outcome] = (s[outcome] || 0) + 1;
+    s.last = new Date().toISOString();
+    saveSession(s);
+    renderSession();
+  }
+  function renderSession() {
+    const s = loadSession();
+    const el = document.getElementById('session-stats');
+    if (!el) return;
+    if (!s.total) { el.textContent = "Session: no calls logged yet."; return; }
+    el.innerHTML = `Session: <strong>${s.total}</strong> calls` +
+      (s.interested ? ` · <span style="color:var(--primary);">${s.interested} interested</span>` : "") +
+      (s.connected ? ` · ${s.connected} connected` : "") +
+      (s.voicemail ? ` · ${s.voicemail} voicemail` : "") +
+      ` · <a href="#" onclick="localStorage.removeItem('${SESSION_KEY}'); renderSession(); return false;" style="font-size:0.78rem;">reset</a>`;
+  }
+  renderSession();
+
+  // Save + Next: AJAX post the form, bump session, then advance to next row
+  document.querySelectorAll('.dialer-log-form').forEach(form => {
+    form.addEventListener('submit', (e) => {
+      const submitter = e.submitter;
+      const wantNext = submitter && submitter.dataset && submitter.dataset.next === "1";
+      if (!wantNext) return; // fall through to regular post
+      e.preventDefault();
+      const outcome = form.querySelector('[name=outcome]').value;
+      const idx = parseInt(form.dataset.idx, 10);
+      fetch(form.action, { method: 'POST', body: new FormData(form) })
+        .then(r => {
+          bumpSession(outcome);
+          const next = idx + 1;
+          if (document.getElementById('panel-' + next)) {
+            selectRow(next);
+            const row = document.querySelector(`.dialer-row[data-idx="${next}"]`);
+            if (row) row.scrollIntoView({ behavior:'smooth', block:'center' });
+          } else {
+            // End of queue — reload to pick up fresh session stats + queue
+            window.location = '/dialer';
+          }
+        })
+        .catch(() => form.submit());  // fallback to normal post on error
+    });
+  });
 </script>
 
 {% else %}
