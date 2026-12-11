@@ -97,6 +97,90 @@ async def evaluate_watches_task() -> dict:
     return stats
 
 
+@procrastinate_app.task(name="import_prospect_upload", queue="pipeline")
+async def import_prospect_upload_task(upload_id: str, pack_dir: str = "packs/visibility_gap") -> dict:
+    """Walk ProspectListRow rows for the upload, create a Campaign + Business
+    per row, then enqueue process_business for each so the normal pipeline
+    (enrichment → detectors → score → draft) runs.
+    """
+    from sqlalchemy import select as _select
+    from leadbeast.core.db import session_scope
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import (
+        Business, Campaign, Offer, Pack as PackRow,
+        ProspectListRow, ProspectListUpload, SourceRecord,
+    )
+    from leadbeast.identity.normalize import normalize
+
+    created_biz = 0
+    enqueued = 0
+    campaign_id_str = ""
+
+    async with session_scope() as s:
+        upload = await s.get(ProspectListUpload, UUID(upload_id))
+        if upload is None:
+            return {"error": "upload_not_found"}
+
+        offer = (await s.execute(_select(Offer))).scalars().first()
+        pack_row = (await s.execute(_select(PackRow).limit(1))).scalars().first()
+        if offer is None or pack_row is None:
+            return {"error": "seeded_offer_or_pack_missing"}
+
+        campaign = Campaign(
+            id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
+            name=f"CSV import: {upload.label or 'untitled'}",
+            area=(upload.label or "csv"),
+            size_min=1, size_max=25, status="discovering",
+        )
+        s.add(campaign); await s.flush()
+        campaign_id_str = str(campaign.id)
+
+        rows = (await s.execute(
+            _select(ProspectListRow).where(ProspectListRow.upload_id == upload.id)
+        )).scalars().all()
+        for r in rows:
+            if not r.name:
+                continue
+            nrm = normalize(
+                name=r.name, phone=r.phone, website=r.website,
+                address={"city": r.city, "state": r.state},
+            )
+            biz = Business(
+                id=new_id(), canonical_name=r.name,
+                phone_e164=nrm.phone_e164, domain=nrm.domain,
+                address={"city": r.city, "state": r.state},
+                trade=r.trade,
+            )
+            s.add(biz); await s.flush()
+            s.add(SourceRecord(
+                id=new_id(), source="S_CSV_UPLOAD",
+                external_id=f"{upload.id}:{r.id}",
+                payload={"label": upload.label, "name": r.name,
+                         "phone": r.phone, "website": r.website},
+                business_id=biz.id, campaign_id=campaign.id,
+            ))
+            r.processed_business_id = biz.id
+            r.status = "imported"
+            created_biz += 1
+        upload.status = "imported"
+        campaign.status = "discovered"
+        await s.flush()
+
+    # Fan out process_business — one Procrastinate task per business
+    from leadbeast.jobs.app import process_business_task as _pbt
+    for r_bid in [b_id for b_id in [str(x.processed_business_id) for x in rows if x.processed_business_id]]:
+        await _pbt.defer_async(
+            business_id=r_bid, campaign_id=campaign_id_str, pack_dir=pack_dir,
+        )
+        enqueued += 1
+    return {
+        "upload_id": upload_id,
+        "campaign_id": campaign_id_str,
+        "businesses_created": created_biz,
+        "tasks_enqueued": enqueued,
+    }
+
+
 @procrastinate_app.task(name="discover_campaign", queue="pipeline")
 async def discover_campaign_task(
     campaign_id: str,

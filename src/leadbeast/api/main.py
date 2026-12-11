@@ -1015,7 +1015,7 @@ async def map_save_watch(
 
 
 @app.get("/prospects", response_class=HTMLResponse)
-async def prospects_upload_page(request: Request) -> HTMLResponse:
+async def prospects_upload_page(request: Request, uploaded: str = "") -> HTMLResponse:
     from sqlalchemy import select as _select
     from leadbeast.core.models import ProspectListUpload
     uploads: list[dict] = []
@@ -1033,7 +1033,10 @@ async def prospects_upload_page(request: Request) -> HTMLResponse:
                 uploads = []
     except Exception as e:
         logger.warning("prospects.list_error", error=str(e))
-    return templates.TemplateResponse(request, "prospects_upload.html", {"uploads": uploads})
+    return templates.TemplateResponse(
+        request, "prospects_upload.html",
+        {"uploads": uploads, "just_uploaded": bool(uploaded)},
+    )
 
 
 @app.post("/prospects/upload", response_class=HTMLResponse)
@@ -1080,10 +1083,20 @@ async def prospects_upload(
                 ))
                 created += 1
             upload.total_rows = created
+            upload_id_str = str(upload.id)
         logger.info("prospects.uploaded", label=list_label, created=created, skipped=skipped)
+
+        # Enqueue the pipeline-bridge task so rows get enriched + scored.
+        try:
+            from leadbeast.jobs.app import import_prospect_upload_task, procrastinate_app
+            async with procrastinate_app.open_async():
+                await import_prospect_upload_task.defer_async(upload_id=upload_id_str)
+            logger.info("prospects.enqueued", upload_id=upload_id_str)
+        except Exception as enq_err:
+            logger.warning("prospects.enqueue_failed", error=str(enq_err))
     except Exception as e:
         logger.warning("prospects.upload_error", error=str(e))
-    return RedirectResponse("/prospects", status_code=303)  # type: ignore[return-value]
+    return RedirectResponse("/prospects?uploaded=1", status_code=303)  # type: ignore[return-value]
 
 
 @app.get("/skill-profiles", response_class=HTMLResponse)

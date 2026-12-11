@@ -9,6 +9,17 @@
   </p>
 </div>
 
+{% if just_uploaded %}
+<div class="card card-accent">
+  <strong>✅ Upload accepted and queued.</strong>
+  <span class="muted">
+    The worker is building a campaign row, promoting your rows to Business entries, and enqueueing
+    process_business for each. Scored leads will appear under
+    <a href="/opportunities">Opportunities</a> within a minute.
+  </span>
+</div>
+{% endif %}
+
 <div class="layout-split">
 <form method="post" action="/prospects/upload" enctype="multipart/form-data" class="card">
   <label class="field">CSV file</label>
