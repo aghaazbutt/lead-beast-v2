@@ -1577,9 +1577,74 @@ async def alerts_evaluate() -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+@app.get("/sources-stats", response_class=JSONResponse)
+async def sources_stats() -> JSONResponse:
+    """Numbers for /sources: per-source record counts + per-connector cost."""
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import SourceRecord as _SR, CostLedger as _Cost
+    out = {}
+    try:
+        async with session_scope() as s:
+            # Per-source record counts
+            rows = (await s.execute(
+                _select(_SR.source, func.count(_SR.id)).group_by(_SR.source)
+            )).all()
+            out["records_by_source"] = {src: int(n) for src, n in rows}
+            # Cost by connector (if tracked)
+            try:
+                cost_rows = (await s.execute(
+                    _select(_Cost.connector, func.sum(_Cost.cents))
+                    .group_by(_Cost.connector)
+                )).all()
+                out["cost_cents_by_connector"] = {c: int(n or 0) for c, n in cost_rows}
+            except Exception:
+                out["cost_cents_by_connector"] = {}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+    return JSONResponse(out)
+
+
 @app.get("/sources", response_class=HTMLResponse)
 async def sources(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "sources_cost_accuracy.html", {})
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import SourceRecord as _SR, SourceRegistry as _SReg
+    rows: list[dict] = []
+    totals: dict = {"records": 0, "sources_used": 0, "registry_total": 0}
+    try:
+        async with session_scope() as s:
+            # Live per-source counts from source_record
+            live = (await s.execute(
+                _select(_SR.source, func.count(_SR.id)).group_by(_SR.source)
+            )).all()
+            live_map = {src: int(n) for src, n in live}
+            # Pull all registry rows (47 seed rows) and annotate with live counts
+            try:
+                regs = (await s.execute(_select(_SReg).order_by(_SReg.source_id))).scalars().all()
+                for r in regs:
+                    cats = ", ".join(r.categories or [])[:40] or "—"
+                    rows.append({
+                        "sid": r.source_id,
+                        "name": r.name,
+                        "category": cats,
+                        "mode": r.access_mode,
+                        "automation_allowed": r.automation_allowed,
+                        "records": live_map.get(r.source_id, 0),
+                        "status": "live" if live_map.get(r.source_id, 0) > 0 else r.access_mode,
+                    })
+                totals["registry_total"] = len(regs)
+            except Exception:
+                for src, n in live_map.items():
+                    rows.append({"sid": src, "name": src, "category": "—",
+                                 "mode": "live", "automation_allowed": True,
+                                 "records": n, "status": "live"})
+            totals["records"] = sum(live_map.values())
+            totals["sources_used"] = len([v for v in live_map.values() if v > 0])
+    except Exception as e:
+        logger.warning("sources.error", error=str(e))
+    return templates.TemplateResponse(
+        request, "sources_cost_accuracy.html",
+        {"rows": rows, "totals": totals},
+    )
 
 
 @app.get("/dialer", response_class=HTMLResponse)

@@ -2,10 +2,59 @@
 {% block title %}Sources, cost, accuracy — LeadBeast{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Sources, cost and accuracy</h1>
-  <p class="subtitle">Where data comes from, what it costs, and whether it can be trusted.</p>
+  <h1>Sources, cost, accuracy</h1>
+  <p class="subtitle">
+    The 47-source registry per Dev Spec. "Live" = at least one SourceRecord in the DB;
+    "manual" / "authorized_api" = the adapter exists but needs human action or client consent.
+  </p>
 </div>
-<div class="card">
-  <p class="muted">Connected sources + bring-your-own list upload + cost guard + accuracy &amp; safety + swappable parts wire up in Phase 4 from <code>ConnectorService</code> + <code>Budget</code> + <code>GoldenSetService</code>.</p>
+
+<div class="stat-row">
+  <div class="stat-card"><label>Source records in DB</label><span class="stat-value">{{ totals.records }}</span></div>
+  <div class="stat-card"><label>Sources actually used</label><span class="stat-value">{{ totals.sources_used }}</span></div>
+  <div class="stat-card"><label>In the registry</label><span class="stat-value">{{ totals.registry_total }}</span></div>
 </div>
+
+{% if rows %}
+<div class="card" style="padding:0;">
+  <table class="data">
+    <thead>
+      <tr>
+        <th style="padding-left:1.25rem;">ID</th>
+        <th>Name</th>
+        <th>Category</th>
+        <th>Access mode</th>
+        <th>Auto?</th>
+        <th style="text-align:right;">Records</th>
+        <th style="padding-right:1.25rem;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td style="padding-left:1.25rem;"><code>{{ r.sid }}</code></td>
+        <td><strong>{{ r.name }}</strong></td>
+        <td class="muted" style="font-size:0.82rem;">{{ r.category }}</td>
+        <td><span class="status-pill">{{ r.mode }}</span></td>
+        <td>{% if r.automation_allowed %}<span class="status-pill ok">yes</span>{% else %}<span class="status-pill">no</span>{% endif %}</td>
+        <td style="text-align:right;"><strong>{{ r.records }}</strong></td>
+        <td style="padding-right:1.25rem;">
+          {% if r.status == 'live' %}<span class="status-pill ok">Live</span>
+          {% elif r.status == 'manual' %}<span class="status-pill warn">Manual</span>
+          {% elif r.status in ['free', 'free_tier'] %}<span class="status-pill info">Ready</span>
+          {% elif r.status == 'authorized_api' %}<span class="status-pill">Needs OAuth</span>
+          {% elif r.status == 'restricted' %}<span class="status-pill alert">Restricted</span>
+          {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card" style="text-align:center; padding:2rem;">
+  <h2 class="mt-0">Registry not yet seeded</h2>
+  <p class="muted">Run <code>leadbeast seed</code> to populate the 47-source registry.</p>
+</div>
+{% endif %}
 {% endblock %}
