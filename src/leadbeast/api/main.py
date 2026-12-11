@@ -1341,6 +1341,34 @@ async def skill_profiles_new(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(request, "skill_profile_new.html", {})
 
 
+@app.get("/skill-profiles/{profile_id}", response_class=HTMLResponse)
+async def skill_profile_detail(request: Request, profile_id: str) -> HTMLResponse:
+    from leadbeast.api.skill_matcher import businesses_matching_profile
+    from leadbeast.core.models import SkillProfile as _SP
+    profile_data: dict | None = None
+    matches: list[dict] = []
+    try:
+        pid = UUID(profile_id)
+        async with session_scope() as s:
+            p = await s.get(_SP, pid)
+            if p is None:
+                return HTMLResponse("Skill profile not found", status_code=404)
+            profile_data = {
+                "id": str(p.id), "label": p.label,
+                "keywords": p.keywords or [], "look_for": p.look_for or [],
+                "sources_enabled": p.sources_enabled or [],
+                "created_at": p.created_at,
+            }
+            matches = await businesses_matching_profile(s, profile_id=pid, limit=50)
+    except Exception as e:
+        logger.warning("skill_profile_detail.error", error=str(e))
+        return HTMLResponse(f"Error: {e}", status_code=500)
+    return templates.TemplateResponse(
+        request, "skill_profile_detail.html",
+        {"profile": profile_data, "matches": matches},
+    )
+
+
 @app.post("/skill-profiles", response_class=HTMLResponse)
 async def skill_profiles_create(
     request: Request,

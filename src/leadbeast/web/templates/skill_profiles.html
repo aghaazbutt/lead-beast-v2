@@ -27,7 +27,7 @@
     <tbody>
       {% for p in profiles %}
       <tr>
-        <td style="padding-left:1.25rem;"><strong>{{ p.label }}</strong></td>
+        <td style="padding-left:1.25rem;"><strong><a href="/skill-profiles/{{ p.id }}">{{ p.label }}</a></strong></td>
         <td>
           {% for k in p.keywords %}<span class="status-pill info">{{ k }}</span> {% endfor %}
         </td>

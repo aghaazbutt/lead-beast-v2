@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ profile.label }} — Skill profile — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <a href="/skill-profiles" class="muted">&larr; All skill profiles</a>
+  <div class="flex flex-between flex-center" style="gap:1rem; flex-wrap:wrap; margin-top:0.5rem;">
+    <div>
+      <h1 style="margin:0;">{{ profile.label }}</h1>
+      <p class="subtitle">Created {{ profile.created_at.strftime("%b %d, %Y") }}</p>
+    </div>
+  </div>
+</div>
+
+<div class="layout-split">
+
+<div>
+  <div class="card">
+    <h2 class="mt-0">Businesses matching this profile</h2>
+    <p class="muted mt-0" style="margin-bottom:1rem;">
+      Ranked by how many <code>look_for</code> signals the business actually shows as gaps (highest-ratio first).
+    </p>
+    {% if matches %}
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Business</th>
+          <th>Class</th>
+          <th>Score</th>
+          <th>Match</th>
+          <th>Matched signals</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in matches %}
+        <tr>
+          <td><strong><a href="/business/{{ m.business_id }}">{{ m.name }}</a></strong>
+            <br><small class="muted">{{ m.trade or '—' }}</small></td>
+          <td><span class="badge badge-class-{{ m.cls.lower() }}">{{ m.cls }}</span></td>
+          <td><strong>{{ "%.1f"|format(m.total) }}</strong></td>
+          <td>
+            <strong>{{ m.matched|length }}/{{ m.total_signals }}</strong>
+            <div class="muted" style="font-size:0.75rem;">{{ "%.0f"|format(m.ratio * 100) }}%</div>
+          </td>
+          <td>
+            {% for s in m.matched %}<span class="status-pill info" style="margin-right:4px;">{{ s | plain }}</span>{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">
+      No scored businesses match this profile yet (need ≥33% of look_for signals to show as gaps).
+      Either widen the criteria, run more discovery, or process more businesses to gather evidence.
+    </p>
+    {% endif %}
+  </div>
+</div>
+
+<div>
+  <div class="card">
+    <h3 class="mt-0">Keywords / skills</h3>
+    {% if profile.keywords %}
+      {% for k in profile.keywords %}<span class="status-pill info" style="margin-right:4px;">{{ k }}</span>{% endfor %}
+    {% else %}<p class="muted">—</p>{% endif %}
+  </div>
+  <div class="card">
+    <h3 class="mt-0">Look for</h3>
+    {% if profile.look_for %}
+      {% for s in profile.look_for %}<span class="status-pill" style="margin-right:4px;">{{ s | plain }}</span>{% endfor %}
+    {% else %}<p class="muted">—</p>{% endif %}
+    <p class="muted mt-sm" style="font-size:0.78rem;">
+      These are the signals a business must show as gaps to match. Try: no_website, no_schema, no_ssl, no_mobile, no_social, no_email_capture, no_listing_claimed, hiring_pressure, help_seeking.
+    </p>
+  </div>
+  <div class="card">
+    <h3 class="mt-0">Sources enabled</h3>
+    {% if profile.sources_enabled %}
+      {% for s in profile.sources_enabled %}<span class="status-pill" style="margin-right:4px;">{{ s }}</span>{% endfor %}
+    {% else %}<p class="muted">all enabled sources</p>{% endif %}
+  </div>
+</div>
+
+</div>
+{% endblock %}

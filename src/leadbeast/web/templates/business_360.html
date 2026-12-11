@@ -333,6 +333,21 @@
   </div>
 </div>
 
+{% if skill_matches %}
+<div class="card">
+  <h3 class="mt-0">Skill profile matches</h3>
+  {% for m in skill_matches %}
+  <div style="padding:0.4rem 0; border-bottom:1px solid var(--border-soft); font-size:0.85rem;">
+    <a href="/skill-profiles/{{ m.profile_id }}"><strong>{{ m.label }}</strong></a>
+    <span class="status-pill info" style="margin-left:0.5rem;">{{ m.matched|length }}/{{ m.total }} ({{ "%.0f"|format(m.ratio * 100) }}%)</span>
+    <div class="muted" style="font-size:0.75rem; margin-top:2px;">
+      {% for s in m.matched %}{{ s | plain }}{% if not loop.last %}, {% endif %}{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 <!-- Mark-as-won — M11 close-the-loop -->
 <div class="card">
   <h3 class="mt-0">Won this lead?</h3>

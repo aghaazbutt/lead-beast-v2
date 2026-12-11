@@ -355,6 +355,10 @@ async def rich_business_360(
         .order_by(_CrmSync.last_synced_at.desc()).limit(3)
     )).scalars().all()
 
+    # Skill profile matches — which operator profiles this business fits
+    from leadbeast.api.skill_matcher import matches_for_business
+    skill_matches = await matches_for_business(session, business_id=business_id)
+
     return {
         "business": biz,
         "snapshot": snap,
@@ -372,4 +376,9 @@ async def rich_business_360(
         "crm_syncs": [{
             "crm": c.crm, "crm_id": c.crm_id, "synced_at": c.last_synced_at
         } for c in crm_syncs],
+        "skill_matches": [{
+            "profile_id": m.profile_id, "label": m.profile_label,
+            "matched": m.matched_signals, "total": m.total_signals,
+            "ratio": m.ratio,
+        } for m in skill_matches],
     }
