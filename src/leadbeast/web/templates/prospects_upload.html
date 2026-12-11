@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Import CSV — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Import prospect CSV</h1>
+  <p class="subtitle">
+    Dev Spec §27 — upload a list of businesses you already know about. LeadBeast enriches
+    them, runs detectors, scores, and queues drafts. Same pipeline as Overpass-discovered leads.
+  </p>
+</div>
+
+<div class="layout-split">
+<form method="post" action="/prospects/upload" enctype="multipart/form-data" class="card">
+  <label class="field">CSV file</label>
+  <input type="file" name="csv" accept=".csv" required>
+  <p class="muted" style="font-size:0.78rem; margin-top:0.25rem;">
+    Required columns (any order): <code>name</code>. Optional: <code>phone, website, city, state, trade</code>.
+  </p>
+
+  <label class="field mt-md">Label this upload (so you can find these leads later)</label>
+  <input type="text" name="list_label" placeholder='e.g. HVAC contacts from trade show'>
+
+  <div class="flex gap-sm mt-md">
+    <button class="btn" type="submit">⬆ Upload + enqueue</button>
+    <a class="btn secondary" href="/opportunities">Back to Opportunities</a>
+  </div>
+</form>
+
+<div>
+  <div class="card">
+    <h3 class="mt-0">What happens on upload</h3>
+    <ol style="padding-left:1.1rem; font-size:0.88rem; line-height:1.7;">
+      <li>Each row becomes a Business row (deduped against existing)</li>
+      <li>Rows missing a website get Google Places Details enrichment</li>
+      <li>Rows are queued to the Procrastinate worker for the full detector + score pipeline</li>
+      <li>Appear on /opportunities once scored, filterable by the label you gave the upload</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3 class="mt-0">Minimum viable CSV</h3>
+    <pre style="font-size:0.78rem; background:var(--surface-soft); padding:0.75rem; border-radius:6px;">name,phone,website,city,state
+Acme HVAC,+15185551234,acmehvac.com,Albany,NY
+Bob's Plumbing,,bobplumbing.com,Troy,NY
+Metro Roofing,+15185554567,,Schenectady,NY</pre>
+  </div>
+  {% if uploads %}
+  <div class="card">
+    <h3 class="mt-0">Recent uploads</h3>
+    {% for u in uploads %}
+    <div style="padding:0.4rem 0; border-bottom:1px solid var(--border-soft); font-size:0.88rem;">
+      <strong>{{ u.label }}</strong><br>
+      <small class="muted">{{ u.total_rows }} rows · {{ u.created_at.strftime("%b %d") }}</small>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

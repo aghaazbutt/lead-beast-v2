@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -1012,6 +1012,131 @@ async def map_save_watch(
     except Exception as e:
         logger.warning("map.save_watch_error", error=str(e))
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.get("/prospects", response_class=HTMLResponse)
+async def prospects_upload_page(request: Request) -> HTMLResponse:
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import ProspectListUpload
+    uploads: list[dict] = []
+    try:
+        async with session_scope() as s:
+            try:
+                rows = (await s.execute(
+                    _select(ProspectListUpload).order_by(ProspectListUpload.created_at.desc()).limit(20)
+                )).scalars().all()
+                uploads = [{
+                    "id": str(u.id), "label": u.label,
+                    "total_rows": u.total_rows, "created_at": u.created_at,
+                } for u in rows]
+            except Exception:
+                uploads = []
+    except Exception as e:
+        logger.warning("prospects.list_error", error=str(e))
+    return templates.TemplateResponse(request, "prospects_upload.html", {"uploads": uploads})
+
+
+@app.post("/prospects/upload", response_class=HTMLResponse)
+async def prospects_upload(
+    request: Request,
+    csv: UploadFile = File(...),
+    list_label: str = Form(""),
+) -> HTMLResponse:
+    import csv as _csv
+    import io
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import ProspectListRow, ProspectListUpload
+
+    created = 0
+    skipped = 0
+    try:
+        raw = (await csv.read()).decode("utf-8", errors="replace")
+        reader = _csv.DictReader(io.StringIO(raw))
+        async with session_scope() as s:
+            upload = ProspectListUpload(
+                id=new_id(),
+                label=(list_label or csv.filename or "untitled").strip(),
+                total_rows=0,
+                created_at=now(),
+            )
+            s.add(upload)
+            await s.flush()
+            for row in reader:
+                name = (row.get("name") or row.get("Name") or "").strip()
+                if not name:
+                    skipped += 1
+                    continue
+                s.add(ProspectListRow(
+                    id=new_id(),
+                    upload_id=upload.id,
+                    name=name,
+                    phone=(row.get("phone") or row.get("Phone") or None),
+                    website=(row.get("website") or row.get("Website") or None),
+                    city=(row.get("city") or row.get("City") or None),
+                    state=(row.get("state") or row.get("State") or None),
+                    trade=(row.get("trade") or row.get("Trade") or None),
+                    status="pending",
+                ))
+                created += 1
+            upload.total_rows = created
+        logger.info("prospects.uploaded", label=list_label, created=created, skipped=skipped)
+    except Exception as e:
+        logger.warning("prospects.upload_error", error=str(e))
+    return RedirectResponse("/prospects", status_code=303)  # type: ignore[return-value]
+
+
+@app.get("/skill-profiles", response_class=HTMLResponse)
+async def skill_profiles_page(request: Request) -> HTMLResponse:
+    from sqlalchemy import select as _select
+    from leadbeast.core.models import SkillProfile
+    try:
+        async with session_scope() as s:
+            rows = (await s.execute(
+                _select(SkillProfile).where(SkillProfile.archived_at.is_(None))
+                .order_by(SkillProfile.created_at.desc()).limit(100)
+            )).scalars().all()
+            profiles = [{
+                "id": str(p.id), "label": p.label,
+                "keywords": p.keywords or [], "look_for": p.look_for or [],
+                "sources_enabled": p.sources_enabled or [],
+                "created_at": p.created_at,
+            } for p in rows]
+    except Exception as e:
+        logger.warning("skill_profiles.error", error=str(e))
+        profiles = []
+    return templates.TemplateResponse(request, "skill_profiles.html", {"profiles": profiles})
+
+
+@app.get("/skill-profiles/new", response_class=HTMLResponse)
+async def skill_profiles_new(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(request, "skill_profile_new.html", {})
+
+
+@app.post("/skill-profiles", response_class=HTMLResponse)
+async def skill_profiles_create(
+    request: Request,
+    label: str = Form(...),
+    keywords: str = Form(""),
+    look_for: str = Form(""),
+    sources_enabled: str = Form(""),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import SkillProfile
+    try:
+        kw = [k.strip() for k in keywords.split(",") if k.strip()]
+        lf = [k.strip() for k in look_for.split(",") if k.strip()]
+        src = [k.strip() for k in sources_enabled.split(",") if k.strip()]
+        async with session_scope() as s:
+            s.add(SkillProfile(
+                id=new_id(), owner_id="web_user",
+                label=label.strip(), keywords=kw, look_for=lf,
+                sources_enabled=src,
+            ))
+    except Exception as e:
+        logger.warning("skill_profile_create.error", error=str(e))
+    return RedirectResponse("/skill-profiles", status_code=303)  # type: ignore[return-value]
 
 
 @app.get("/customers", response_class=HTMLResponse)

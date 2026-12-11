@@ -796,9 +796,12 @@ class ProspectListUpload(Base):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_id)
     uploaded_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
-    uploaded_by: Mapped[str] = mapped_column(String(100))
-    row_count: Mapped[int] = mapped_column(Integer)
+    uploaded_by: Mapped[str] = mapped_column(String(100), default="web_user")
+    row_count: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="processing")
+    label: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    total_rows: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
 
 
 class ProspectListRow(Base):
@@ -813,6 +816,12 @@ class ProspectListRow(Base):
     processed_business_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("business.id"), nullable=True
     )
+    name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    trade: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending")
 
 
 # ---------------------------------------------------------------- §28 AEO / §29 GEO / §30 Agency

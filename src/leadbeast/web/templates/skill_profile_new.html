@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}New skill profile — LeadBeast{% endblock %}
+{% block content %}
+<div class="page-header">
+  <a href="/skill-profiles" class="muted">&larr; All skill profiles</a>
+  <h1>New skill profile</h1>
+  <p class="subtitle">Describe what you sell. Pick signals a business must show to be a fit.</p>
+</div>
+
+<div class="layout-split">
+<form method="post" action="/skill-profiles" class="card">
+  <label class="field">Label</label>
+  <input type="text" name="label" required placeholder='e.g. WordPress SEO for roofers'>
+
+  <label class="field mt-md">Keywords / skills you sell</label>
+  <input type="text" name="keywords" placeholder='comma-separated — e.g. wordpress, seo, local_services'>
+  <p class="muted" style="font-size:0.78rem; margin-top:0.25rem;">
+    These are used to pre-filter campaigns and tune the Opportunity ranker toward businesses that would value your work.
+  </p>
+
+  <label class="field mt-md">Look for these demand signals</label>
+  <input type="text" name="look_for" placeholder='comma-separated — e.g. no_schema, no_ssl, no_mobile, slow_load'>
+  <p class="muted" style="font-size:0.78rem; margin-top:0.25rem;">
+    Signals must match evidence_event entries we already produce. Common ones:
+    <code>no_website, no_schema, no_ssl, no_mobile, no_social, no_email_capture, slow_load, hiring_pressure</code>.
+  </p>
+
+  <label class="field mt-md">Sources to enable for this profile</label>
+  <input type="text" name="sources_enabled" placeholder='comma-separated, blank = any — e.g. overpass, google_places'>
+
+  <div class="flex gap-sm mt-md">
+    <button class="btn" type="submit">💾 Save profile</button>
+    <a class="btn secondary" href="/skill-profiles">Cancel</a>
+  </div>
+</form>
+
+<div>
+  <div class="card">
+    <h3 class="mt-0">How profiles are used</h3>
+    <ol style="padding-left:1.1rem; font-size:0.88rem; line-height:1.7;">
+      <li>Pick a profile in Campaign Studio's <em>By your skill set</em> tab</li>
+      <li>Discovery runs as usual — the profile doesn't filter businesses out</li>
+      <li>Scoring adds a per-signal boost when look_for matches, so businesses that need your skills rank higher</li>
+      <li>You keep full visibility of businesses that don't match, they just rank lower</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h3 class="mt-0">Example profiles</h3>
+    <ul style="font-size:0.85rem; padding-left:1.1rem; line-height:1.7;">
+      <li><strong>Shopify storefronts needing SEO</strong> — keywords: shopify, ecommerce; look_for: no_schema, no_blog_activity</li>
+      <li><strong>Local HVAC needing a website</strong> — keywords: hvac; look_for: no_website, no_listing_claimed</li>
+      <li><strong>Restaurants missing online ordering</strong> — keywords: restaurant, cafe; look_for: no_booking_widget, no_email_capture</li>
+    </ul>
+  </div>
+</div>
+</div>
+{% endblock %}
