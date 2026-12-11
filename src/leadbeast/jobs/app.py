@@ -95,3 +95,51 @@ async def evaluate_watches_task() -> dict:
     async with session_scope() as s:
         stats = await evaluate_all_watches(s)
     return stats
+
+
+@procrastinate_app.task(name="discover_campaign", queue="pipeline")
+async def discover_campaign_task(
+    campaign_id: str,
+    lat: float,
+    lng: float,
+    radius_km: float = 5.0,
+    limit: int = 20,
+    trade: str | None = None,
+    area_label: str | None = None,
+) -> dict:
+    """Run Stage 1 discovery (Overpass + Google Places fallback + identity resolve) async.
+
+    Stamps campaign_id on every SourceRecord so per-campaign counts are real.
+    After discovery the Campaign row moves status → 'discovered' and businesses
+    wait for a /campaigns/{id}/process action to kick off Stage 2+ per-business.
+    """
+    from sqlalchemy import select as _select
+
+    from leadbeast.core.db import session_scope
+    from leadbeast.core.models import Campaign
+    from leadbeast.jobs.pipeline import discover_only
+
+    categories = None
+    if trade:
+        categories = [f"shop={trade}"]
+
+    async with session_scope() as s:
+        camp = await s.get(Campaign, UUID(campaign_id))
+        if camp is None:
+            return {"error": "campaign_not_found", "campaign_id": campaign_id}
+        camp.status = "discovering"
+        await s.flush()
+        src, new, merged, ids = await discover_only(
+            s, campaign_id=UUID(campaign_id),
+            lat=lat, lng=lng, radius_km=radius_km, limit=limit,
+            categories=categories, area_label=area_label,
+        )
+        camp.status = "discovered"
+
+    return {
+        "campaign_id": campaign_id,
+        "source_records": src,
+        "new_businesses": new,
+        "merged": merged,
+        "discovered_ids": [str(i) for i in ids],
+    }

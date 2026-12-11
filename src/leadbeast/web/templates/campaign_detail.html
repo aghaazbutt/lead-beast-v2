@@ -46,6 +46,16 @@
   </div>
 </div>
 
+{% if just_queued %}
+<div class="card card-accent" style="padding:1rem 1.25rem;">
+  <strong>⚙️ Discovery queued on the worker.</strong>
+  <span class="muted">
+    Overpass + Google Places are running now. Refresh this page in 10–30 seconds to see new businesses.
+    Status will flip from <code>discovering</code> → <code>discovered</code> when the task finishes.
+  </span>
+</div>
+{% endif %}
+
 <div class="stat-row">
   <div class="stat-card"><label>Scored</label><span class="stat-value">{{ c.scored }}</span></div>
   <div class="stat-card"><label>Class A</label><span class="stat-value">{{ c.class_counts.A or 0 }}</span></div>

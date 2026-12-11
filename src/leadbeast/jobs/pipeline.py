@@ -127,6 +127,7 @@ async def collect_from_overpass(
                 external_id=rec.external_id,
                 fetched_at=rec.fetched_at,
                 payload=rec.payload,
+                campaign_id=campaign_id,
             )
         )
         written += 1
@@ -179,6 +180,7 @@ async def collect_from_overpass(
                         SourceRecord(
                             id=rec.id, source=rec.source, external_id=rec.external_id,
                             fetched_at=rec.fetched_at, payload=rec.payload,
+                            campaign_id=campaign_id,
                         )
                     )
                     google_written += 1

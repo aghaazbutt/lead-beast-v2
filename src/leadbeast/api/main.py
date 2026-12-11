@@ -226,7 +226,9 @@ async def campaigns_delete(request: Request, campaign_id: str) -> HTMLResponse:
 
 
 @app.get("/campaigns/{campaign_id}", response_class=HTMLResponse)
-async def campaigns_detail_page(request: Request, campaign_id: str) -> HTMLResponse:
+async def campaigns_detail_page(
+    request: Request, campaign_id: str, just_queued: str = "",
+) -> HTMLResponse:
     # Static paths under /campaigns/* (new, discover, process, process-all) are
     # declared below this handler — route order means starlette would match
     # them here first. Delegate the static ones inline.
@@ -246,7 +248,7 @@ async def campaigns_detail_page(request: Request, campaign_id: str) -> HTMLRespo
     if data is None:
         return HTMLResponse("Campaign not found", status_code=404)
     return templates.TemplateResponse(
-        request, "campaign_detail.html", {"c": data},
+        request, "campaign_detail.html", {"c": data, "just_queued": bool(just_queued)},
     )
 
 
@@ -543,14 +545,45 @@ async def campaign_discover(
                 score_threshold=70, status="discovering",
             )
             s.add(campaign); await s.flush()
+            campaign_id_str = str(campaign.id)
 
+        # Try to enqueue discovery on the Procrastinate worker (non-blocking).
+        enqueued_via_worker = False
+        try:
+            from leadbeast.jobs.app import discover_campaign_task, procrastinate_app
+            async with procrastinate_app.open_async():
+                await discover_campaign_task.defer_async(
+                    campaign_id=campaign_id_str,
+                    lat=final_lat, lng=final_lng,
+                    radius_km=radius_km, limit=limit,
+                    trade=trade if trade and trade != "local_services" else None,
+                    area_label=area or None,
+                )
+            logger.info("campaign.discover_enqueued", campaign=campaign_id_str)
+            enqueued_via_worker = True
+        except Exception as enq_err:
+            logger.warning("campaign.discover_enqueue_failed_falling_back_inline",
+                           error=str(enq_err))
+
+        if enqueued_via_worker:
+            # Return immediately. Operator sees a "discovery queued" page with a
+            # link to the campaign detail (which polls for status).
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse(
+                f"/campaigns/{campaign_id_str}?just_queued=1", status_code=303,
+            )  # type: ignore[return-value]
+
+        # Fallback: run discovery inline (same behaviour as before)
+        async with session_scope() as s:
             sr, nb, merged, created_ids = await discover_only(
-                s, campaign_id=campaign.id,
+                s, campaign_id=UUID(campaign_id_str),
                 lat=final_lat, lng=final_lng,
                 radius_km=radius_km, limit=limit, categories=filters,
                 area_label=area or None,
             )
-            campaign.status = "discovered"
+            camp2 = await s.get(Campaign, UUID(campaign_id_str))
+            if camp2 is not None:
+                camp2.status = "discovered"
 
             # Pull the fresh business rows for the preview list
             businesses = (

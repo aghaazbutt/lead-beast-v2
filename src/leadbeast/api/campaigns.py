@@ -61,11 +61,18 @@ async def list_campaigns(session: AsyncSession, *, limit: int = 100) -> list[Cam
         ).scalars().all()
         class_a_b = sum(1 for cls in scored_cls if cls in ("A", "B"))
 
-        # SourceRecord doesn't currently carry campaign_id, so we can only
-        # count businesses by the score_snapshot association. Discovered ==
-        # scored for now; when the pipeline starts stamping campaign_id on
-        # SourceRecord the two will diverge (discovered > scored).
-        discovered = scored
+        # Discovered = distinct businesses with a SourceRecord stamped with
+        # this campaign_id. Falls back to `scored` for legacy rows written
+        # before the orchestration fix (where SourceRecord.campaign_id is null).
+        discovered = int((
+            await session.execute(
+                select(func.count(func.distinct(SourceRecord.business_id)))
+                .where(SourceRecord.campaign_id == c.id)
+                .where(SourceRecord.business_id.isnot(None))
+            )
+        ).scalar() or 0)
+        if discovered == 0:
+            discovered = scored
 
         rows.append(
             CampaignRow(

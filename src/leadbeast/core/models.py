@@ -160,6 +160,9 @@ class SourceRecord(Base):
     business_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("business.id"), nullable=True, index=True
     )
+    campaign_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("campaign.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
 
     __table_args__ = (UniqueConstraint("source", "external_id", name="uq_source_external"),)
