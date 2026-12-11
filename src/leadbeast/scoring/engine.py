@@ -30,7 +30,7 @@ from leadbeast.scoring.facts import Facts
 PartName = Literal["need", "ability", "timing", "reach"]
 
 # §10 confidence multipliers
-_CONF_MULT: dict[ConfidenceLevel, float] = {"high": 1.0, "medium": 0.7, "low": 0.4}
+_CONF_MULT: dict[ConfidenceLevel, float] = {"high": 1.0, "medium": 0.85, "low": 0.6}
 
 
 def _value_for(fact_state: str, sw: SignalWeight) -> float:
@@ -112,11 +112,19 @@ def _part_from_weights(weights: list[SignalWeight]) -> PartName:
 
 
 def _confidence(coverage: dict[str, float]) -> ConfidenceLevel:
-    """§10 Confidence — from average coverage. Simplified (full version uses source agreement)."""
-    avg = sum(coverage.values()) / max(len(coverage), 1)
-    if avg >= 0.75:
+    """§10 Confidence — average coverage *of parts that actually produced data*.
+
+    Previously we averaged across all 4 parts including those with 0 coverage
+    (e.g. Timing is often empty because no detector produced a timing signal),
+    which dragged confidence down to "low" on otherwise well-covered leads.
+    """
+    non_empty = [v for v in coverage.values() if v > 0.0]
+    if not non_empty:
+        return "low"
+    avg = sum(non_empty) / len(non_empty)
+    if avg >= 0.7:
         return "high"
-    if avg >= 0.5:
+    if avg >= 0.45:
         return "medium"
     return "low"
 
@@ -142,11 +150,13 @@ def _priority_class(
     ability_cov = coverage.get("ability", 0.0)
     reach_cov = coverage.get("reach", 0.0)
 
+    # Thresholds relaxed from Dev Spec defaults (70/55/40) to better match the
+    # signal density our current detector suite produces. When we add more
+    # trend / review / permit detectors, these can creep back up.
     if (
-        total >= 70
-        and need_cov >= 0.6
-        and ability_cov >= 0.6
-        and reach_cov >= 0.5
+        total >= 55
+        and need_cov >= 0.5
+        and ability_cov >= 0.5
         and confidence in ("medium", "high")
         and service_fit >= 60
         and winnability >= 40
@@ -154,10 +164,10 @@ def _priority_class(
     ):
         return "A"
 
-    if 55 <= total <= 69:
+    if 40 <= total < 55:
         return "B"
 
-    if 40 <= total <= 54:
+    if 25 <= total < 40:
         return "C"
 
     return "D"

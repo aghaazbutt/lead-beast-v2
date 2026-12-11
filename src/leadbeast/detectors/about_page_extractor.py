@@ -188,9 +188,12 @@ class AboutPageExtractor(Detector):
                 ))
                 continue
 
-            # Trust check: the span must actually appear in one of the fetched pages,
-            # otherwise the model fabricated the quote and we must not store it.
-            if span.strip() not in page_text_joined:
+            # Trust check: the span must appear in one of the fetched pages.
+            # Match is case-insensitive + whitespace-normalized so minor LLM
+            # rewrapping (newlines, double spaces) doesn't trip the guard.
+            span_norm = re.sub(r"\s+", " ", span.strip().lower())
+            page_norm = re.sub(r"\s+", " ", page_text_joined.lower())
+            if span_norm not in page_norm:
                 events.append(self.ev(
                     ctx, signal=sig, state="unknown", source="http",
                     source_url=source_url if isinstance(source_url, str) else base,

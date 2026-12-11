@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     operator_phone: str = Field(default="", description="E.164, shown on Visibility Report")
     operator_address: str = Field(default="", description="Required by CAN-SPAM")
 
+    # HTTP Basic auth (Dev Spec §11 personal-use security).
+    # If owner_pass is empty, auth is DISABLED (useful for local dev).
+    owner_user: str = Field(default="owner")
+    owner_pass: SecretStr = Field(default=SecretStr(""))
+
     # Politeness
     user_agent: str = Field(
         default="LeadBeastBot/0.1 (+contact@example.com)",

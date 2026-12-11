@@ -38,6 +38,51 @@ if _STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 
+# ---- HTTP Basic auth (Dev Spec §11 personal-use security) ------------------
+# Enabled whenever LB_OWNER_PASS is set. Paths in _AUTH_SKIP bypass auth so
+# browser health checks, static assets and in-page HTMX widgets still work.
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response as _Response
+import base64 as _b64
+import secrets as _secrets
+
+_AUTH_SKIP_PREFIXES = ("/static/", "/health", "/favicon")
+
+
+class BasicAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        s = get_settings()
+        pw = s.owner_pass.get_secret_value() if hasattr(s, "owner_pass") else ""
+        if not pw:
+            return await call_next(request)
+        path = request.url.path or "/"
+        if any(path.startswith(p) for p in _AUTH_SKIP_PREFIXES):
+            return await call_next(request)
+        header = request.headers.get("authorization", "")
+        ok = False
+        if header.lower().startswith("basic "):
+            try:
+                creds = _b64.b64decode(header[6:]).decode("utf-8", "ignore")
+                user, _, pw_in = creds.partition(":")
+                ok = (
+                    _secrets.compare_digest(user, s.owner_user)
+                    and _secrets.compare_digest(pw_in, pw)
+                )
+            except Exception:
+                ok = False
+        if not ok:
+            return _Response(
+                content="LeadBeast — authorization required",
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="LeadBeast"'},
+            )
+        return await call_next(request)
+
+
+app.add_middleware(BasicAuthMiddleware)
+
+
 @app.get("/health", response_class=JSONResponse)
 async def health() -> dict:
     """Liveness probe — used by Docker healthcheck and smoke tests."""
