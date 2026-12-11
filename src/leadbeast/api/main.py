@@ -1088,18 +1088,23 @@ async def sources(request: Request) -> HTMLResponse:
 
 
 @app.get("/dialer", response_class=HTMLResponse)
-async def dialer_page(request: Request) -> HTMLResponse:
+async def dialer_page(
+    request: Request,
+    include_lower: str = "",
+) -> HTMLResponse:
+    """Dialer queue. Pass ?include_lower=on to pull in C + D class leads."""
     from leadbeast.api.dialer import dialer_counts, dialer_queue
+    include_lower_bool = bool(include_lower)
     try:
         async with session_scope() as s:
-            rows = await dialer_queue(s)
+            rows = await dialer_queue(s, include_lower=include_lower_bool)
             counts = await dialer_counts(s)
     except Exception as e:
         logger.warning("dialer.list_error", error=str(e))
         rows, counts = [], {}
     return templates.TemplateResponse(
         request, "dialer_board.html",
-        {"rows": rows, "counts": counts},
+        {"rows": rows, "counts": counts, "include_lower": include_lower_bool},
     )
 
 

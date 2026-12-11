@@ -115,11 +115,15 @@
           {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
         </td>
         <td style="padding-right:1.25rem;">
-          {% if r.phone and r.cls in ['A', 'B', 'review'] %}
-            <a class="btn" href="/dialer#biz-{{ r.business_id }}" title="Open in dialer board"
-               style="padding:4px 10px; font-size:0.78rem;">📞 Call</a>
-          {% elif r.phone %}
-            <a class="muted" href="tel:{{ r.phone }}" style="font-size:0.78rem;">{{ r.phone }}</a>
+          {% if r.phone %}
+            {% if r.cls in ['A', 'B', 'review'] %}
+              <a class="btn" href="/dialer#biz-{{ r.business_id }}" title="Open in dialer board"
+                 style="padding:4px 10px; font-size:0.78rem;">📞 Call</a>
+            {% else %}
+              <a class="btn secondary" href="/dialer?include_lower=on#biz-{{ r.business_id }}"
+                 title="Open in dialer (long tail mode)"
+                 style="padding:4px 10px; font-size:0.78rem;">📞 Call</a>
+            {% endif %}
           {% else %}
             <span class="muted" style="font-size:0.78rem;">—</span>
           {% endif %}

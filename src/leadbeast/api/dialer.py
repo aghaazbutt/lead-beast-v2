@@ -43,10 +43,14 @@ class DialerRow:
 
 
 async def dialer_queue(
-    session: AsyncSession, *, limit: int = 50
+    session: AsyncSession, *, limit: int = 50,
+    include_lower: bool = False,
 ) -> list[DialerRow]:
-    """Rank the call worklist: approved drafts, then Class A/B/review, best score first."""
-    # Latest snapshot per business
+    """Rank the call worklist. Default: Class A/B/review only (high-intent).
+
+    When `include_lower=True`, C and D are also shown so the operator can
+    sweep the long tail.
+    """
     latest_snap = (
         select(
             ScoreSnapshot.business_id,
@@ -55,6 +59,7 @@ async def dialer_queue(
         .group_by(ScoreSnapshot.business_id)
         .subquery()
     )
+    allowed_classes = ["A", "B", "review", "C", "D"] if include_lower else ["A", "B", "review"]
     stmt = (
         select(Business, ScoreSnapshot)
         .join(
@@ -64,7 +69,7 @@ async def dialer_queue(
         .where(ScoreSnapshot.created_at == latest_snap.c.latest)
         .where(ScoreSnapshot.business_id == Business.id)
         .where(Business.phone_e164.isnot(None))
-        .where(ScoreSnapshot.cls.in_(["A", "B", "review"]))
+        .where(ScoreSnapshot.cls.in_(allowed_classes))
         .order_by(ScoreSnapshot.total.desc())
         .limit(limit)
     )
