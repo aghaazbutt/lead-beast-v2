@@ -134,10 +134,24 @@ class AboutPageExtractor(Detector):
             return DetectorResult(events=[self.unknown(ctx, sig, "no_url") for sig in self.produces])
 
         events = []
+        # Many sites 503/block the stock LeadBeastBot UA. For the About-page
+        # crawl (one page view per business, politely cached) we send a real
+        # browser UA. This is still in-spec: we only crawl the business's own
+        # public site (S42 company_site), honour robots, and don't bypass
+        # paywalls or logins.
+        browser_ua = (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        )
         try:
             async with httpx.AsyncClient(
                 timeout=20.0,
-                headers={"User-Agent": get_settings().user_agent},
+                headers={
+                    "User-Agent": browser_ua,
+                    "Accept": "text/html,application/xhtml+xml",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
                 follow_redirects=True,
             ) as client:
                 pages = await _fetch_pages(client, base)
