@@ -32,6 +32,7 @@ class OpportunityRow:
     total: float
     gap_summary: str
     status: str
+    phone: str | None = None
 
 
 async def opportunity_rows(
@@ -81,6 +82,7 @@ async def opportunity_rows(
                 total=float(snap.total),
                 gap_summary=gap_summary,
                 status=biz.status,
+                phone=biz.phone_e164,
             )
         )
     return rows

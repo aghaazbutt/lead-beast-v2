@@ -41,6 +41,9 @@
         </div>
       </div>
       <div class="flex gap-sm" style="align-items:center;">
+        {% if business.phone_e164 and snapshot.cls in ['A', 'B', 'review'] %}
+        <a class="btn" href="/dialer#biz-{{ business_id }}" style="font-size:0.82rem;">📞 Open in dialer</a>
+        {% endif %}
         <a class="btn secondary" href="/business/{{ business_id }}/report?format=pdf" style="font-size:0.82rem;">Download PDF</a>
         <a class="btn secondary" href="/opportunities.csv" style="font-size:0.82rem;">Download CSV</a>
       </div>

@@ -92,7 +92,8 @@
         <th>Class</th>
         <th>Score</th>
         <th>Gap and offer</th>
-        <th style="padding-right:1.25rem;">Status</th>
+        <th>Status</th>
+        <th style="padding-right:1.25rem;">Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -105,13 +106,23 @@
         <td><span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span></td>
         <td><span class="num" style="font-size:1rem;">{{ "%.1f"|format(r.total) }}</span></td>
         <td style="max-width:280px;">{{ r.gap_summary }}</td>
-        <td style="padding-right:1.25rem;">
+        <td>
           {% if r.status == 'needs_review' %}<span class="status-pill warn">Review required</span>
           {% elif r.status == 'approved' %}<span class="status-pill ok">Ready to approve</span>
           {% elif r.status == 'contacted' %}<span class="status-pill info">Contacted</span>
           {% elif r.status == 'rejected' %}<span class="status-pill alert">Rejected</span>
           {% elif r.status == 'won' %}<span class="status-pill ok">Won</span>
           {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
+        </td>
+        <td style="padding-right:1.25rem;">
+          {% if r.phone and r.cls in ['A', 'B', 'review'] %}
+            <a class="btn" href="/dialer#biz-{{ r.business_id }}" title="Open in dialer board"
+               style="padding:4px 10px; font-size:0.78rem;">📞 Call</a>
+          {% elif r.phone %}
+            <a class="muted" href="tel:{{ r.phone }}" style="font-size:0.78rem;">{{ r.phone }}</a>
+          {% else %}
+            <span class="muted" style="font-size:0.78rem;">—</span>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

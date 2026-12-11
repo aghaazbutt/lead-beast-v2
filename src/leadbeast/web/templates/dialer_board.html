@@ -22,7 +22,7 @@
   <div class="card" style="max-height:700px; overflow-y:auto;">
     <h2 style="margin-top:0;">Queue</h2>
     {% for r in rows %}
-    <div class="dialer-row" data-idx="{{ loop.index0 }}"
+    <div class="dialer-row" data-idx="{{ loop.index0 }}" id="biz-{{ r.business_id }}"
          style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; cursor:pointer;"
          onclick="selectRow({{ loop.index0 }})">
       <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -130,8 +130,20 @@
       el.style.background = (j === i) ? '#F0EDE3' : 'var(--surface)';
     });
   }
-  // Auto-select the top row
-  if (document.querySelector('.dialer-row')) selectRow(0);
+  // Auto-select: URL hash (#biz-{id}) if present, otherwise the top row
+  function autoSelect() {
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#biz-')) {
+      const row = document.getElementById(hash.slice(1));
+      if (row) {
+        const idx = parseInt(row.dataset.idx, 10);
+        if (!isNaN(idx)) { selectRow(idx); row.scrollIntoView({ behavior:'smooth', block:'start' }); return; }
+      }
+    }
+    if (document.querySelector('.dialer-row')) selectRow(0);
+  }
+  autoSelect();
+  window.addEventListener('hashchange', autoSelect);
 </script>
 
 {% else %}
