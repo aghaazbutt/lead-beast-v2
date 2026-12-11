@@ -95,7 +95,13 @@ def resolve(
                 by_source[key] = e
         decisive = list(by_source.values())
 
-    if len({_value_key(e) for e in decisive}) > 1:
+    # Conflict detection: a SIGNAL conflicts only when its decisive STATE
+    # disagrees (yes vs no). Numeric value variance within the same state
+    # (e.g. load_time elapsed_ms=234 vs 189 across runs) is not a conflict —
+    # that's normal measurement drift. Previously used _value_key which
+    # treated every value-dict change as a conflict and flipped the lead
+    # class to "review" on every reprocess.
+    if len({e.state for e in decisive}) > 1:
         return Resolved.conflicting(decisive)
 
     # Otherwise pick the highest-ranked state, latest first for tie-break.
