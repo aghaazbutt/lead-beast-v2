@@ -79,17 +79,21 @@ def resolve(
     # at EvidenceEvent construction) but is not "decisive" for conflict detection.
     decisive = [e for e in fresh if e.state in ("observed_yes", "observed_no")]
 
-    # Per-(detector, version) dedupe: an earlier run of the SAME detector is
-    # superseded by its latest run. Prevents the common "re-process a business
-    # after enrichment flips has_website from no → yes" false conflict.
+    # Per-(detector, version, source) dedupe: an earlier run of the SAME
+    # (detector + source) is superseded by its latest run. Two *different*
+    # sources that disagree still produce a real conflict.
+    # Fixes: re-processing a business after Places-Details enrichment used to
+    # leave stacked has_website=observed_no (pre-enrichment) and observed_yes
+    # (post-enrichment) rows, both from detector=website_presence + source=http,
+    # which the fold marked conflicting → review for every reprocessed lead.
     if decisive:
-        by_detector: dict[tuple[str, str], EvidenceEvent] = {}
+        by_source: dict[tuple[str, str, str], EvidenceEvent] = {}
         for e in decisive:
-            key = (e.detector, e.detector_version)
-            prev = by_detector.get(key)
+            key = (e.detector, e.detector_version, e.source)
+            prev = by_source.get(key)
             if prev is None or e.observed_at > prev.observed_at:
-                by_detector[key] = e
-        decisive = list(by_detector.values())
+                by_source[key] = e
+        decisive = list(by_source.values())
 
     if len({_value_key(e) for e in decisive}) > 1:
         return Resolved.conflicting(decisive)
