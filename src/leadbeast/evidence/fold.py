@@ -78,6 +78,19 @@ def resolve(
     # Decisive events (observed_*). An inferred fact needs a quoted span (enforced
     # at EvidenceEvent construction) but is not "decisive" for conflict detection.
     decisive = [e for e in fresh if e.state in ("observed_yes", "observed_no")]
+
+    # Per-(detector, version) dedupe: an earlier run of the SAME detector is
+    # superseded by its latest run. Prevents the common "re-process a business
+    # after enrichment flips has_website from no → yes" false conflict.
+    if decisive:
+        by_detector: dict[tuple[str, str], EvidenceEvent] = {}
+        for e in decisive:
+            key = (e.detector, e.detector_version)
+            prev = by_detector.get(key)
+            if prev is None or e.observed_at > prev.observed_at:
+                by_detector[key] = e
+        decisive = list(by_detector.values())
+
     if len({_value_key(e) for e in decisive}) > 1:
         return Resolved.conflicting(decisive)
 
