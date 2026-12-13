@@ -18,21 +18,18 @@
     </a>
 
     <nav style="display:flex; flex-direction:column; gap:0.1rem;">
-      <!-- Seven screens per Product Feature Document v1.4 §3.
-           Everything else (map targeting, research tasks, market/learning,
-           skill profiles, CSV import) is a tab or feature inside these. -->
-      <a href="/campaigns/new" class="nav-link">Campaign Studio</a>
-      <a href="/opportunities" class="nav-link">Opportunities</a>
-      <a href="/business/latest" class="nav-link">Business 360</a>
-      <a href="/dialer" class="nav-link">
-        Dialer Board
-      </a>
-      <a href="/customers" class="nav-link">Clients</a>
-      <a href="/alerts" class="nav-link">
+      {# Seven screens per Product Feature Document v1.4 §3. #}
+      {% set _p = request.url.path if request else '' %}
+      <a href="/campaigns/new" class="nav-link {% if _p.startswith('/campaigns') %}active{% endif %}">Campaign Studio</a>
+      <a href="/opportunities" class="nav-link {% if _p.startswith('/opportunities') %}active{% endif %}">Opportunities</a>
+      <a href="/business/latest" class="nav-link {% if _p.startswith('/business') %}active{% endif %}">Business 360</a>
+      <a href="/dialer" class="nav-link {% if _p.startswith('/dialer') %}active{% endif %}">Dialer Board</a>
+      <a href="/customers" class="nav-link {% if _p.startswith('/customers') %}active{% endif %}">Clients</a>
+      <a href="/alerts" class="nav-link {% if _p.startswith('/alerts') or _p.startswith('/watches') %}active{% endif %}">
         Panic Alerts
         <span class="badge badge-count" id="alert-badge" hx-get="/alerts/count" hx-trigger="load, every 30s" hx-swap="innerHTML">0</span>
       </a>
-      <a href="/sources" class="nav-link">Sources and health</a>
+      <a href="/sources" class="nav-link {% if _p.startswith('/sources') %}active{% endif %}">Sources and health</a>
     </nav>
 
     <div class="sidebar-pack">
