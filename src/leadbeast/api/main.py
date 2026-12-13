@@ -1608,7 +1608,7 @@ async def alerts_evaluate() -> JSONResponse:
 @app.get("/sources-stats", response_class=JSONResponse)
 async def sources_stats() -> JSONResponse:
     """Numbers for /sources: per-source record counts + per-connector cost."""
-    from sqlalchemy import select as _select
+    from sqlalchemy import func, select as _select
     from leadbeast.core.models import SourceRecord as _SR, CostLedger as _Cost
     out = {}
     try:
@@ -1634,7 +1634,7 @@ async def sources_stats() -> JSONResponse:
 
 @app.get("/sources", response_class=HTMLResponse)
 async def sources(request: Request) -> HTMLResponse:
-    from sqlalchemy import select as _select
+    from sqlalchemy import func, select as _select
     from leadbeast.core.models import SourceRecord as _SR, SourceRegistry as _SReg
     rows: list[dict] = []
     totals: dict = {"records": 0, "sources_used": 0, "registry_total": 0}
