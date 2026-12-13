@@ -42,6 +42,7 @@ from leadbeast.detectors.listing_claimed import ListingClaimed
 from leadbeast.detectors.marketing_stack import MarketingStack
 from leadbeast.detectors.operating_style import OperatingStyleDetector
 from leadbeast.detectors.schema_presence import SchemaPresence
+from leadbeast.detectors.site_health import SiteHealth
 from leadbeast.detectors.size_estimate import SizeEstimate
 from leadbeast.detectors.social_links import SocialLinks
 from leadbeast.detectors.trend_review_pace import TrendReviewPace
@@ -317,6 +318,7 @@ _DETECTORS = [
     HelpSeeking(),
     HiringPressure(),
     AboutPageExtractor(),  # Groq LLM extraction — replaces LinkedIn + YP research tasks
+    SiteHealth(),          # SSL Labs + PageSpeed + Wayback — Dev Spec S37/S39/S41
 ]
 
 # Detectors that need the DB session to read historical evidence (ledger-backed).
