@@ -79,6 +79,19 @@
 })();
 </script>
 
+{% if latest_banner and not active_campaign_id %}
+<div class="card card-accent flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+  <div>
+    <h2 class="mt-0" style="margin-bottom:0.25rem;">Latest campaign: {{ latest_banner.name }}</h2>
+    <p class="muted mt-0" style="margin-bottom:0;">
+      {{ latest_banner.count }} business{{ 'es' if latest_banner.count != 1 else '' }} scored in {{ latest_banner.area }}.
+      Not seeing them below? They may be mixed with older leads. Filter to this campaign.
+    </p>
+  </div>
+  <a class="btn" href="/opportunities?campaign={{ latest_banner.id }}">Show only this campaign →</a>
+</div>
+{% endif %}
+
 {% if unprocessed and unprocessed > 0 %}
 <div class="card card-accent flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem;">
   <div>
@@ -112,6 +125,8 @@
          href="/opportunities?cls=B{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class B</a>
       <a class="chip {% if active_cls == 'C' %}active{% endif %}"
          href="/opportunities?cls=C{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class C</a>
+      <a class="chip {% if active_cls == 'D' %}active{% endif %}"
+         href="/opportunities?cls=D{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class D</a>
       <a class="chip {% if active_cls == 'R' %}active{% endif %}"
          href="/opportunities?cls=R{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class R</a>
       <a class="chip {% if only_hidden %}active{% endif %}"
@@ -216,12 +231,25 @@
 
 {% else %}
 <div class="card" style="text-align:center; padding:3rem 1rem;">
+  {% if active_campaign_id and active_cls %}
+  <h2 class="mt-0">No Class {{ active_cls }} leads in this campaign yet</h2>
+  <p class="muted">
+    This campaign has leads in other classes. Try the chips above —
+    <a href="/opportunities?campaign={{ active_campaign_id }}&cls=C">Class C</a> ·
+    <a href="/opportunities?campaign={{ active_campaign_id }}&cls=D">Class D</a> ·
+    <a href="/opportunities?campaign={{ active_campaign_id }}">All</a>
+  </p>
+  {% elif active_campaign_id %}
+  <h2 class="mt-0">Campaign not ready yet</h2>
+  <p class="muted">Discovery may still be running. Try the <a href="/opportunities?campaign={{ active_campaign_id }}&cls=D">Class D</a> or <a href="/opportunities?campaign={{ active_campaign_id }}&cls=C">Class C</a> view, or reload in a minute.</p>
+  {% else %}
   <h2 class="mt-0">No scored businesses yet</h2>
   <p class="muted">Start by discovering businesses in a city — pick a trade and a location, and LeadBeast does the rest.</p>
   <p class="mt-md">
     <a class="btn" href="/campaigns/new">🔍 Start a campaign</a>
     <a class="btn secondary" href="/map" style="margin-left:0.5rem;">Open the map</a>
   </p>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

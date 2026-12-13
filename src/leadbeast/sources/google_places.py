@@ -14,6 +14,7 @@ The user explicitly opted in via `LB_GOOGLE_PLACES_API_KEY`. This adapter:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from collections.abc import AsyncIterator
@@ -91,49 +92,70 @@ class GooglePlacesSource(BaseSource):
         elif query.trade:
             params["keyword"] = query.trade
 
+        # Paginate up to 3 pages (API hard-cap = 60 total)
+        emitted = 0
+        hard_limit = min(query.limit or 60, 60)
+        next_token: str | None = None
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
-                r = await client.get(_URL, params=params)
-            if r.status_code != 200:
-                logger.warning("google_places.http", status=r.status_code, body=r.text[:120])
-                return
-            data = r.json()
+                for _page in range(3):
+                    call_params = dict(params)
+                    if next_token:
+                        call_params = {"pagetoken": next_token, "key": self.api_key}
+                        # Google requires a short delay before pagetoken becomes active
+                        await asyncio.sleep(2.0)
+                    r = await client.get(_URL, params=call_params)
+                    if r.status_code != 200:
+                        logger.warning("google_places.http", status=r.status_code, body=r.text[:120])
+                        return
+                    data = r.json()
+                    status = data.get("status")
+                    if status not in ("OK", "ZERO_RESULTS"):
+                        logger.warning("google_places.status", status=status, error=data.get("error_message"))
+                        return
+                    for p in (data.get("results") or []):
+                        if emitted >= hard_limit:
+                            return
+                        emitted += 1
+                        _yield = _build_record(p, self.source_id)
+                        if _yield is not None:
+                            yield _yield
+                    next_token = data.get("next_page_token")
+                    if not next_token:
+                        return
+            return
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("google_places.error", error=str(e))
             return
 
-        status = data.get("status")
-        if status not in ("OK", "ZERO_RESULTS"):
-            logger.warning("google_places.status", status=status, error=data.get("error_message"))
-            return
 
-        for p in (data.get("results") or [])[: query.limit]:
-            place_id = p.get("place_id")
-            if not place_id:
-                continue
-            geom = (p.get("geometry") or {}).get("location") or {}
-            yield SourceRecord(
-                source=self.source_id,
-                external_id=place_id,
-                payload={
-                    "name": p.get("name"),
-                    "phone": None,  # Nearby Search doesn't return phone; would need Place Details ($$)
-                    "website": None,
-                    "addr_street": None,
-                    "addr_city": None,
-                    "addr_state": None,
-                    "addr_postcode": None,
-                    "vicinity": p.get("vicinity"),
-                    "trade_tags": {"google_type": (p.get("types") or [None])[0]},
-                    "lat": geom.get("lat"),
-                    "lng": geom.get("lng"),
-                    "osm_tags": {},
-                    "google_rating": p.get("rating"),
-                    "user_ratings_total": p.get("user_ratings_total"),
-                    "price_level": p.get("price_level"),
-                    "google_source": "places_nearby_v1",  # attribution trail
-                },
-            )
+def _build_record(p: dict[str, Any], source_id: str) -> SourceRecord | None:
+    place_id = p.get("place_id")
+    if not place_id:
+        return None
+    geom = (p.get("geometry") or {}).get("location") or {}
+    return SourceRecord(
+        source=source_id,
+        external_id=place_id,
+        payload={
+            "name": p.get("name"),
+            "phone": None,
+            "website": None,
+            "addr_street": None,
+            "addr_city": None,
+            "addr_state": None,
+            "addr_postcode": None,
+            "vicinity": p.get("vicinity"),
+            "trade_tags": {"google_type": (p.get("types") or [None])[0]},
+            "lat": geom.get("lat"),
+            "lng": geom.get("lng"),
+            "osm_tags": {},
+            "google_rating": p.get("rating"),
+            "user_ratings_total": p.get("user_ratings_total"),
+            "price_level": p.get("price_level"),
+            "google_source": "places_nearby_v1",
+        },
+    )
 
 
 async def _check_cache(

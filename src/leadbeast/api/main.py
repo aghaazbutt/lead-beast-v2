@@ -178,6 +178,24 @@ async def opportunities(
                 c = await s.get(_Campaign, campaign_uuid)
                 if c is not None:
                     campaign_name = c.name
+            # Latest-campaign banner: when no campaign filter is active, surface
+            # the newest campaign so a freshly-discovered run (eg. Lahore) is
+            # one click away even if its leads rank below US leads by score.
+            latest_banner = None
+            if campaign_uuid is None and camps:
+                from sqlalchemy import func as _f
+                latest = camps[0]
+                lcnt = (await s.execute(
+                    _select(_f.count(_f.distinct(ScoreSnapshot.business_id)))
+                    .where(ScoreSnapshot.campaign_id == latest.id)
+                )).scalar() or 0
+                if lcnt > 0:
+                    latest_banner = {
+                        "id": str(latest.id),
+                        "name": latest.name,
+                        "area": latest.area,
+                        "count": int(lcnt),
+                    }
     except Exception as e:
         logger.warning("opportunities.db_error", error=str(e))
         rows, stats, unprocessed = [], {"businesses": 0, "scored": 0, "class_a_b": 0}, 0
@@ -187,6 +205,7 @@ async def opportunities(
         {
             "rows": rows, "stats": stats, "unprocessed": unprocessed,
             "campaigns_for_dropdown": campaigns_for_dropdown,
+            "latest_banner": latest_banner,
             "active_campaign_id": campaign or "",
             "active_campaign_name": campaign_name,
             "active_cls": cls or "",

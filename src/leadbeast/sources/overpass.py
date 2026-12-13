@@ -119,7 +119,14 @@ class OverpassSource(BaseSource):
             return
 
         bbox = self._bbox_from_point(query.lat, query.lng, query.radius_km)
-        filters = query.categories or _DEFAULT_FILTERS
+        # A category is only usable as an OSM filter if it is "key=value". Anything
+        # else (a free-form trade like "local_services" or a human phrase) must
+        # fall back to the 20 default amenity/shop/craft filters, otherwise Overpass
+        # builds `local_services=local_services` and returns 0 rows for every city.
+        _valid = [c for c in (query.categories or []) if "=" in c and c.split("=", 1)[0] in {
+            "amenity", "shop", "craft", "office", "healthcare", "tourism", "leisure"
+        }]
+        filters = _valid or _DEFAULT_FILTERS
         ql = self._build_query(bbox, filters)
         try:
             data = await self._fetch_json(ql)
