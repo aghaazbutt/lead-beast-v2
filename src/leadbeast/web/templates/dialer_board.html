@@ -1,227 +1,475 @@
 {% extends "base.html" %}
-{% block title %}Dialer board — LeadBeast{% endblock %}
+{% block title %}Dialer Board — LeadBeast{% endblock %}
 {% block content %}
+<style>
+  .dialer-wrap { display:grid; grid-template-columns: 1fr 340px; gap:1rem; align-items:start; }
+  @media (max-width: 1100px) { .dialer-wrap { grid-template-columns: 1fr; } }
+  .snapshot-grid { display:grid; grid-template-columns: repeat(4, 1fr); gap:0.6rem; }
+  .snapshot-cell { background: var(--surface-soft); border-radius: var(--radius-sm); padding: 0.7rem 0.85rem; }
+  .snapshot-cell .label { font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em; }
+  .snapshot-cell .val { font-weight:600; font-size:0.9rem; margin-top:4px; }
+  .vis-grid { display:grid; grid-template-columns: repeat(4, 1fr); gap:0.6rem; }
+  .vis-cell { border-left:3px solid var(--border); padding: 0.4rem 0.75rem; }
+  .vis-cell.bad { border-left-color: var(--danger); }
+  .vis-cell.warn { border-left-color: var(--warning); }
+  .vis-cell.ok  { border-left-color: var(--primary); }
+  .vis-cell.unknown { border-left-color: var(--text-faint); }
+  .vis-label { font-size:0.68rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; }
+  .vis-val { font-weight:600; font-size:0.88rem; margin-top:2px; }
+  .vis-val.bad { color:var(--danger); }
+  .vis-val.warn { color:var(--warning); }
+  .vis-val.ok { color:var(--primary); }
+
+  .outcome-pills { display:flex; flex-wrap:wrap; gap:0.4rem; }
+  .outcome-pill { padding:0.4rem 0.9rem; border-radius:999px; border:1px solid var(--border); cursor:pointer; font-size:0.82rem; background: var(--surface); }
+  .outcome-pill.active-ok { background: var(--primary); color:#fff; border-color: var(--primary); }
+  .outcome-pill.active-warn { background: var(--warning-soft); color: var(--warning); border-color: var(--warning); }
+  .outcome-pill.active-neutral { background: var(--class-b-bg); color:#fff; border-color: var(--class-b-bg); }
+  .outcome-pill.active-alert { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+
+  .q-row { padding:0.65rem; border:1px solid var(--border-soft); border-radius:var(--radius-sm); margin-bottom:0.5rem; cursor:pointer; background: var(--surface); }
+  .q-row.active { border-color: var(--primary); background: var(--primary-soft); }
+  .q-row .q-name { font-weight:600; font-size:0.9rem; }
+  .q-row .q-meta { color: var(--text-muted); font-size:0.78rem; margin-top:2px; }
+  .heat-hot { background: var(--danger); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.7rem; font-weight:600; }
+  .heat-warm { background: var(--warning); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.7rem; font-weight:600; }
+  .heat-cold { background: var(--class-d-bg); color: var(--class-d-text); padding:2px 8px; border-radius:999px; font-size:0.7rem; }
+
+  .timeline { list-style:none; padding:0; margin:0; }
+  .timeline li { position:relative; padding:0.4rem 0 0.4rem 1.2rem; font-size:0.85rem; border-left:1px solid var(--border); margin-left:0.3rem; }
+  .timeline li:before { content:""; position:absolute; left:-5px; top:0.65rem; width:9px; height:9px; border-radius:999px; background:var(--primary); }
+  .timeline li .when { color:var(--text-muted); font-size:0.75rem; margin-left:0.5rem; }
+
+  .call-pill { padding:4px 10px; border-radius:999px; font-size:0.75rem; }
+  .call-pill.interested { background:var(--success-soft); color:var(--success); }
+  .call-pill.connected { background:var(--success-soft); color:var(--success); }
+  .call-pill.voicemail { background:var(--warning-soft); color:var(--warning); }
+  .call-pill.no_answer { background:var(--class-d-bg); color:var(--class-d-text); }
+  .call-pill.wrong_number { background:var(--class-review-bg); color:var(--class-review-text); }
+  .call-pill.not_interested, .call-pill.do_not_contact { background:var(--danger-soft); color:var(--danger); }
+  .call-pill.followup { background:var(--class-b-bg); color:#fff; }
+
+  .big-call { background: var(--primary); color:#fff; padding:0.8rem 1.25rem; border-radius:var(--radius-sm); font-size:1.05rem; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:0.5rem; }
+  .big-call:hover { background: var(--primary-hover); text-decoration:none; color:#fff; }
+
+  .progress-bar { height:6px; background:var(--border-soft); border-radius:999px; overflow:hidden; margin-top:0.5rem; }
+  .progress-bar > div { height:100%; background: var(--primary); transition: width 0.3s ease; }
+
+  .script-section { background:var(--surface-soft); padding:0.7rem 0.9rem; border-radius:var(--radius-sm); margin-bottom:0.5rem; }
+  .script-section .step { font-size:0.68rem; color:var(--text-muted); letter-spacing:0.05em; text-transform:uppercase; }
+  .script-section .body { font-size:0.9rem; margin-top:4px; font-style:italic; }
+</style>
+
 <div class="page-header flex flex-between flex-center" style="gap:1rem; flex-wrap:wrap;">
   <div>
-    <h1>Dialer board</h1>
-    <p class="subtitle">
-      Your call worklist. LeadBeast doesn't dial — you call from your phone. This board shows
-      who to call, the script, the context, and logs what happened so the next call picks up.
-    </p>
+    <h1>Dialer Board</h1>
+    <p class="subtitle">Everything about this business in one place — call, log the result, and move on.</p>
+    <div class="progress-bar" id="progBar"><div style="width:0%;"></div></div>
   </div>
-  <form method="get" action="/dialer" style="margin:0;">
-    <label class="flex flex-center gap-sm" style="font-size:0.88rem; cursor:pointer; padding:0.5rem 0.9rem; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface);">
-      <input type="checkbox" name="include_lower" value="on"
-             {% if include_lower %}checked{% endif %}
-             onchange="this.form.submit()"
-             style="width:auto; margin:0;">
-      <span>Include Class C + D (sweep long tail)</span>
-    </label>
-  </form>
+  <div class="flex gap-sm" style="align-items:center;">
+    <form method="get" action="/dialer" style="margin:0;">
+      <label class="flex flex-center gap-sm" style="font-size:0.82rem; cursor:pointer; padding:0.4rem 0.8rem; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface);">
+        <input type="checkbox" name="include_lower" value="on"
+               {% if include_lower %}checked{% endif %}
+               onchange="this.form.submit()"
+               style="width:auto; margin:0;">
+        <span>Include Class C + D</span>
+      </label>
+    </form>
+    <span class="status-pill info" id="todaysListPill">Today's list: {{ rows|length }} businesses</span>
+    <span class="status-pill" id="progressPill">0 of {{ rows|length }} calls</span>
+  </div>
 </div>
 
-<div class="stat-row">
+<div class="stat-row" style="margin-bottom:1rem;">
   <div class="stat-card"><label>On the board</label><span class="stat-value">{{ rows|length }}</span></div>
   <div class="stat-card"><label>Calls today</label><span class="stat-value">{{ counts.calls_today or 0 }}</span></div>
   <div class="stat-card"><label>Total logged</label><span class="stat-value">{{ counts.total_calls or 0 }}</span></div>
   <div class="stat-card"><label>Interested</label><span class="stat-value" style="color:#0F6E4F;">{{ counts.interested or 0 }}</span></div>
 </div>
 
-<div class="card" style="padding:0.6rem 1rem; margin-bottom:1rem; font-size:0.85rem;">
+<div class="card" style="padding:0.5rem 1rem; margin-bottom:1rem; font-size:0.85rem;">
   <span id="session-stats" class="muted">Session: no calls logged yet.</span>
 </div>
 
 {% if rows %}
-<div style="display:grid; grid-template-columns: 1fr 1.5fr; gap:1rem;">
-  <!-- Queue list -->
-  <div class="card" style="max-height:700px; overflow-y:auto;">
-    <h2 style="margin-top:0;">Queue</h2>
-    {% for r in rows %}
-    <div class="dialer-row" data-idx="{{ loop.index0 }}" id="biz-{{ r.business_id }}"
-         style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; cursor:pointer;"
-         onclick="selectRow({{ loop.index0 }})">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong>{{ r.business_name }}</strong>
-        <span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span>
+<div class="dialer-wrap">
+
+<!-- LEFT: main detail pane -->
+<div>
+  {% for r in rows %}
+  <div class="dialer-panel" id="panel-{{ loop.index0 }}" style="display:none;">
+
+    <!-- Business header card -->
+    <div class="card">
+      <div class="flex flex-between flex-center" style="flex-wrap:wrap; gap:0.5rem;">
+        <h2 class="mt-0" style="margin-bottom:0;">
+          {{ r.business_name }}
+          {% if r.heat == 'Hot' %}<span class="heat-hot">Hot lead</span>
+          {% elif r.heat == 'Warm' %}<span class="heat-warm">Warm</span>
+          {% else %}<span class="heat-cold">Cold</span>{% endif %}
+          {% if r.draft_id %}<span class="status-pill ok">Ready</span>{% endif %}
+        </h2>
+        <div class="flex gap-sm" style="flex-wrap:wrap;">
+          <a class="btn secondary" href="/business/{{ r.business_id }}" style="font-size:0.82rem;">Open Business 360 report →</a>
+          {% if r.phone %}
+          <a class="big-call" href="tel:{{ r.phone }}">📞 Call {{ r.phone }}</a>
+          {% endif %}
+        </div>
       </div>
-      <div class="muted" style="font-size:0.85rem; margin-top:2px;">
-        {{ r.trade or "—" }} · {{ "%.0f"|format(r.total) }}/100
+      <p class="muted mt-sm" style="margin-bottom:0;">
+        {% if r.trade %}{{ r.trade }}{% endif %}
+        {% if r.address_short %} · {{ r.address_short }}{% endif %}
+        {% if r.size_band and r.size_band != 'unknown' %} · {{ r.size_band|replace('_', ' ') }}{% endif %}
+      </p>
+      <div class="flex gap-sm mt-sm" style="flex-wrap:wrap;">
+        <button class="btn secondary" type="button" onclick="togglePriority('{{ r.business_id }}')" id="pri-{{ r.business_id }}" style="font-size:0.82rem;">⭐ Add to my priority list</button>
+        <button class="btn secondary" type="button" onclick="setFollowup('{{ r.business_id }}', 1)" style="font-size:0.82rem;">Follow up tomorrow</button>
+        <button class="btn secondary" type="button" onclick="setFollowup('{{ r.business_id }}', 3)" style="font-size:0.82rem;">Follow up in 3 days</button>
+        <button class="btn secondary" type="button" onclick="setFollowup('{{ r.business_id }}', 7)" style="font-size:0.82rem;">Follow up next week</button>
       </div>
-      <div style="margin-top:4px; font-size:0.9rem;">
-        {% if r.phone %}📞 <a href="tel:{{ r.phone }}" onclick="event.stopPropagation()">{{ r.phone }}</a>{% else %}<span class="muted">no phone</span>{% endif %}
-        {% if r.contact_name %}<br><small>→ {{ r.contact_name }}{% if r.contact_role %} · {{ r.contact_role }}{% endif %}</small>{% endif %}
+      <p class="muted mt-sm" style="font-size:0.78rem; margin-bottom:0;" id="followup-{{ r.business_id }}">No follow-up scheduled</p>
+    </div>
+
+    <!-- Visibility status -->
+    {% if r.visibility %}
+    <div class="card">
+      <h3 class="mt-0">Visibility status — this is what we're selling</h3>
+      <div class="vis-grid">
+        {% for v in r.visibility %}
+        <div class="vis-cell {{ v.state }}">
+          <div class="vis-label">{{ v.label }}</div>
+          <div class="vis-val {{ v.state }}">{{ v.value }}</div>
+        </div>
+        {% endfor %}
       </div>
-      {% if r.last_call_outcome %}
-      <div style="margin-top:4px; font-size:0.78rem;">
-        last: <strong>{{ r.last_call_outcome }}</strong>
-        <span class="muted">({{ r.call_count }} call{{ 's' if r.call_count != 1 else '' }})</span>
+      <p class="muted mt-sm" style="font-size:0.78rem; margin-bottom:0;">
+        Full detail, evidence and history for all four: <a href="/business/{{ r.business_id }}">open the Business 360 report</a>.
+      </p>
+    </div>
+    {% endif %}
+
+    <!-- Business snapshot -->
+    {% if r.snapshot %}
+    <div class="card">
+      <h3 class="mt-0">Business snapshot</h3>
+      <div class="snapshot-grid">
+        {% for c in r.snapshot %}
+        <div class="snapshot-cell">
+          <div class="label">{{ c.label }}</div>
+          <div class="val">{{ c.value }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Recent activity -->
+    {% if r.activity %}
+    <div class="card">
+      <h3 class="mt-0">Recent activity</h3>
+      <ul class="timeline">
+        {% for t in r.activity %}
+        <li>{{ t.label }} <span class="when">· {{ t.when.strftime("%b %d") }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <!-- Call history -->
+    <div class="card">
+      <div class="flex flex-between flex-center" style="margin-bottom:0.4rem;">
+        <h3 class="mt-0" style="margin-bottom:0;">Call history</h3>
+        {% if r.call_count == 0 %}<span class="status-pill info">First call — nobody has reached them yet</span>
+        {% else %}<span class="muted" style="font-size:0.82rem;">{{ r.call_count }} call{{ 's' if r.call_count != 1 else '' }}</span>{% endif %}
+      </div>
+      {% if r.call_history %}
+        {% for h in r.call_history %}
+        <div style="padding:0.4rem 0; border-bottom:1px solid var(--border-soft); font-size:0.85rem;">
+          <span class="call-pill {{ h.outcome }}">{{ h.outcome }}</span>
+          <span class="muted" style="margin-left:0.5rem;">{{ h.at.strftime("%b %d, %H:%M") }}</span>
+          {% if h.notes %}<div style="margin-top:4px;">{{ h.notes }}</div>{% endif %}
+        </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted" style="font-size:0.82rem; margin-bottom:0;">
+          Every call and its note lands here automatically — so the next caller (you, or anyone else) never repeats a conversation that already happened.
+        </p>
+      {% endif %}
+    </div>
+
+    <!-- What we can sell them (offer) -->
+    {% if r.offer_name %}
+    <div class="card">
+      <h3 class="mt-0">What we can sell them</h3>
+      <div style="color: var(--primary); font-weight:600; margin-bottom:0.4rem;">{{ r.offer_name }}</div>
+      <p class="muted" style="font-size:0.88rem;">The offer attached to the campaign this lead came from.</p>
+      {% if r.offer_fee %}
+      <div style="font-family:'Space Grotesk'; font-size:1.3rem; font-weight:600;">${{ "%.0f"|format(r.offer_fee) }}/mo
+        {% if r.offer_value_low and r.offer_value_high %}
+        <span class="muted" style="font-size:0.82rem; font-weight:400;">
+          · customer value ${{ "%.0f"|format(r.offer_value_low) }}–${{ "%.0f"|format(r.offer_value_high) }}
+        </span>
+        {% endif %}
       </div>
       {% endif %}
     </div>
+    {% endif %}
+
+    <!-- Script -->
+    {% if r.draft_body %}
+    <div class="card">
+      <div class="flex flex-between flex-center" style="margin-bottom:0.5rem;">
+        <h3 class="mt-0" style="margin-bottom:0;">What to say — written just for this call</h3>
+        <span class="muted" style="font-size:0.78rem;">Read it, don't recite it. Adjust to how they talk.</span>
+      </div>
+      <div class="script-section"><div class="step">1. Opener</div><div class="body">{{ r.draft_body|truncate(400) }}</div></div>
+      <div class="script-section"><div class="step">2. If they ask "why are you calling me?"</div>
+        <div class="body">"Totally fair question — I'm not selling ads or leads. I checked who shows up on the map for your trade near you, and you didn't, even though your reviews are better than two of the three that do. I thought you'd want to know."</div>
+      </div>
+      <div class="script-section"><div class="step">3. If they push back</div>
+        <div class="body">If they say "we don't really do internet stuff" — that's exactly the gap: say "that's normal, most of our clients didn't either — we just need your logo and a few photos, the rest is on us."</div>
+      </div>
+      <div class="script-section"><div class="step">4. Close the call</div>
+        <div class="body">"Want me to email you the one-page summary today? No cost to look at it, and if it's not useful just say so and I'll leave you alone."</div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- How did the call go -->
+    <div class="card">
+      <h3 class="mt-0">How did the call go?</h3>
+      <form method="post" action="/dialer/{{ r.business_id }}/log" class="dialer-log-form" data-idx="{{ loop.index0 }}">
+        <div class="outcome-pills">
+          <label class="outcome-pill active-ok" style="display:inline-flex; align-items:center; gap:0.3rem;">
+            <input type="radio" name="outcome" value="interested" style="display:none;"> Talked, interested
+          </label>
+          <label class="outcome-pill" style="display:inline-flex; align-items:center; gap:0.3rem;">
+            <input type="radio" name="outcome" value="not_interested" style="display:none;"> Talked, not interested
+          </label>
+          <label class="outcome-pill" style="display:inline-flex; align-items:center; gap:0.3rem;">
+            <input type="radio" name="outcome" value="voicemail" style="display:none;"> Voicemail
+          </label>
+          <label class="outcome-pill" style="display:inline-flex; align-items:center; gap:0.3rem;">
+            <input type="radio" name="outcome" value="no_answer" style="display:none;"> No answer
+          </label>
+          <label class="outcome-pill" style="display:inline-flex; align-items:center; gap:0.3rem;">
+            <input type="radio" name="outcome" value="wrong_number" style="display:none;"> Wrong number
+          </label>
+          <label class="outcome-pill" style="display:inline-flex; align-items:center; gap:0.3rem;">
+            <input type="radio" name="outcome" value="do_not_contact" style="display:none;"> Do not call again
+          </label>
+        </div>
+        <textarea name="notes" rows="2" placeholder="Quick note for this call (optional) — e.g. 'asked to call back Thursday morning'. Saved with the outcome and added to call history above for the next caller."
+                  style="width:100%; margin-top:0.75rem; padding:0.6rem; border:1px solid var(--border); border-radius:var(--radius-sm); font-family:inherit; font-size:0.88rem;"></textarea>
+        <input type="hidden" name="duration_sec" value="0">
+        <button class="btn" type="submit" data-next="1" style="width:100%; margin-top:0.5rem; padding:0.75rem; font-size:0.95rem;">Next lead →</button>
+      </form>
+    </div>
+
+  </div>
+  {% endfor %}
+</div>
+
+<!-- RIGHT: calling list + priority -->
+<div>
+  <div class="card">
+    <div class="flex flex-between flex-center" style="margin-bottom:0.5rem;">
+      <h3 class="mt-0">Today's calling list</h3>
+      <span class="muted" style="font-size:0.78rem;" id="queueCountLabel">{{ rows|length }} left</span>
+    </div>
+    {% for r in rows %}
+    <div class="q-row" data-idx="{{ loop.index0 }}" id="biz-{{ r.business_id }}" onclick="selectRow({{ loop.index0 }})">
+      <div class="flex flex-between flex-center">
+        <div class="q-name">{{ r.business_name }}</div>
+        {% if r.heat == 'Hot' %}<span class="heat-hot">Hot</span>
+        {% elif r.heat == 'Warm' %}<span class="heat-warm">Warm</span>
+        {% else %}<span class="heat-cold">Cold</span>{% endif %}
+      </div>
+      <div class="q-meta">{{ r.trade or '—' }}{% if r.address_short %} · {{ r.address_short }}{% endif %}</div>
+    </div>
     {% endfor %}
+    <p class="muted mt-sm" style="font-size:0.72rem; margin-bottom:0;">
+      The list only has leads a person already approved. Nobody on the do-not-call list ever appears here.
+    </p>
   </div>
 
-  <!-- Detail / script / log form -->
-  <div class="card" id="dialer-detail" style="min-height: 500px;">
-    <div id="empty" style="text-align:center; padding:3rem 1rem;">
-      <p class="muted">← Pick a business from the queue.</p>
+  <div class="card">
+    <div class="flex flex-between flex-center" style="margin-bottom:0.3rem;">
+      <h3 class="mt-0">My priority list</h3>
+      <span class="muted" style="font-size:0.78rem;" id="priCount">0 shortlisted</span>
     </div>
-
-    {% for r in rows %}
-    <div class="dialer-panel" id="panel-{{ loop.index0 }}" style="display:none;">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2 style="margin:0;">
-          <a href="/business/{{ r.business_id }}">{{ r.business_name }}</a>
-          <span class="badge badge-class-{{ r.cls.lower() }}" style="font-size:0.75rem; vertical-align:middle;">{{ r.cls }}</span>
-        </h2>
-        <div style="font-family:'Space Grotesk'; font-size:1.5rem; color:var(--primary); font-weight:600;">
-          {{ "%.0f"|format(r.total) }}
-          <span class="muted" style="font-size:0.7rem;">/100</span>
-        </div>
-      </div>
-      <p class="muted" style="margin:0.25rem 0;">{{ r.trade or "—" }}</p>
-
-      <h3 style="margin-top:1.25rem;">📞 Dial</h3>
-      <div style="font-size:1.4rem; font-family:'Space Grotesk';">
-        {% if r.phone %}
-        <a href="tel:{{ r.phone }}" style="color:var(--primary); text-decoration:none;">{{ r.phone }}</a>
-        {% else %}<span class="muted" style="font-size:1rem;">No phone on file — open Business 360 to find one.</span>{% endif %}
-      </div>
-      {% if r.contact_name %}
-      <p style="margin:0.5rem 0;"><strong>Ask for:</strong> {{ r.contact_name }}{% if r.contact_role %} ({{ r.contact_role }}){% endif %}</p>
-      {% endif %}
-
-      {% if r.draft_body %}
-      <h3 style="margin-top:1.25rem;">Script
-        <small class="muted" style="font-weight:400; font-size:0.78rem;">approved draft · use as a starting point</small>
-      </h3>
-      <div style="background:#F5F0E0; padding:12px; border-radius:6px; font-size:0.95rem; line-height:1.5; white-space:pre-wrap; max-height:220px; overflow-y:auto;">{{ r.draft_body }}</div>
-      {% else %}
-      <p class="muted" style="margin-top:1rem;">No draft yet — go to Business 360 and tap "Generate a draft now".</p>
-      {% endif %}
-
-      <h3 style="margin-top:1.25rem;">Log the call</h3>
-      <form method="post" action="/dialer/{{ r.business_id }}/log" class="dialer-log-form" data-idx="{{ loop.index0 }}">
-        <div style="display:grid; grid-template-columns: 1fr 100px; gap:8px;">
-          <select name="outcome" required style="padding:10px; border:1px solid var(--border); border-radius:6px;">
-            <option value="connected">Connected — had a conversation</option>
-            <option value="voicemail">Left a voicemail</option>
-            <option value="no_answer">No answer</option>
-            <option value="wrong_number">Wrong number</option>
-            <option value="interested">Interested — follow up</option>
-            <option value="not_interested">Not interested</option>
-            <option value="followup">Call back later</option>
-            <option value="do_not_contact">Do not contact — add to suppress list</option>
-          </select>
-          <input type="number" name="duration_sec" placeholder="seconds" min="0" style="padding:10px; border:1px solid var(--border); border-radius:6px;">
-        </div>
-        <textarea name="notes" rows="3" placeholder="What did they say? Any objections?"
-                  style="width:100%; margin-top:8px; padding:10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; font-size:14px;"></textarea>
-        <input type="hidden" name="next" value="">
-        <div class="flex gap-sm" style="margin-top:8px; flex-wrap:wrap;">
-          <button class="btn" type="submit" data-next="1" style="font-size:14px; padding:10px 18px;">✅ Log + Next call</button>
-          <button class="btn secondary" type="submit" style="font-size:14px; padding:10px 18px;">Log only</button>
-          <a class="btn secondary" href="/business/{{ r.business_id }}" style="margin-left:auto;">Open 360</a>
-        </div>
-      </form>
-
-      {% if r.last_call_outcome %}
-      <p class="muted" style="margin-top:1rem; font-size:0.85rem;">
-        Last contact: <strong>{{ r.last_call_outcome }}</strong>
-        {% if r.last_called_at %} at {{ r.last_called_at.strftime("%b %d %H:%M") }}{% endif %}
-        · {{ r.call_count }} total call{{ 's' if r.call_count != 1 else '' }}
+    <div id="priList">
+      <p class="muted" style="font-size:0.82rem; margin-bottom:0;">
+        Star a business during the call to shortlist it here — nothing is sent or scheduled, it just keeps the lead handy to come back to.
       </p>
-      {% endif %}
     </div>
-    {% endfor %}
   </div>
 </div>
 
+</div><!-- /dialer-wrap -->
+
 <script>
+  // ---- row selection ----
   function selectRow(i) {
-    document.getElementById('empty').style.display = 'none';
     document.querySelectorAll('.dialer-panel').forEach(p => p.style.display = 'none');
-    document.getElementById('panel-' + i).style.display = 'block';
-    document.querySelectorAll('.dialer-row').forEach((el, j) => {
-      el.style.borderColor = (j === i) ? 'var(--primary)' : 'var(--border)';
-      el.style.background = (j === i) ? '#F0EDE3' : 'var(--surface)';
+    const pane = document.getElementById('panel-' + i);
+    if (pane) pane.style.display = 'block';
+    document.querySelectorAll('.q-row').forEach((el, j) => {
+      el.classList.toggle('active', j === i);
     });
+    updateProgress(i);
+    updatePriorityButton(i);
   }
-  // Auto-select: URL hash (#biz-{id}) if present, otherwise the top row
+  function updateProgress(i) {
+    const total = document.querySelectorAll('.q-row').length;
+    const pct = total > 0 ? ((i + 1) / total * 100) : 0;
+    document.querySelector('#progBar > div').style.width = pct + '%';
+    document.getElementById('progressPill').textContent = `${i + 1} of ${total} calls`;
+  }
   function autoSelect() {
     const hash = window.location.hash || '';
     if (hash.startsWith('#biz-')) {
       const row = document.getElementById(hash.slice(1));
       if (row) {
         const idx = parseInt(row.dataset.idx, 10);
-        if (!isNaN(idx)) { selectRow(idx); row.scrollIntoView({ behavior:'smooth', block:'start' }); return; }
+        if (!isNaN(idx)) { selectRow(idx); row.scrollIntoView({ behavior:'smooth', block:'center' }); return; }
       }
     }
-    if (document.querySelector('.dialer-row')) selectRow(0);
+    if (document.querySelector('.q-row')) selectRow(0);
   }
   autoSelect();
   window.addEventListener('hashchange', autoSelect);
 
-  // Session stats (survives reloads via localStorage)
-  const SESSION_KEY = "lb_dialer_session";
-  function loadSession() {
-    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || '{}'); } catch { return {}; }
-  }
-  function saveSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
+  // ---- outcome pill toggle (visual) ----
+  document.querySelectorAll('.outcome-pills').forEach(group => {
+    group.querySelectorAll('.outcome-pill').forEach(p => {
+      p.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT') {
+          const input = p.querySelector('input[type=radio]');
+          if (input) { input.checked = true; }
+        }
+        group.querySelectorAll('.outcome-pill').forEach(x => {
+          x.classList.remove('active-ok','active-warn','active-neutral','active-alert');
+        });
+        const v = p.querySelector('input').value;
+        const cls = {
+          interested: 'active-ok', connected: 'active-ok',
+          voicemail: 'active-warn', no_answer: 'active-warn',
+          wrong_number: 'active-neutral', followup: 'active-neutral',
+          not_interested: 'active-alert', do_not_contact: 'active-alert',
+        }[v] || 'active-neutral';
+        p.classList.add(cls);
+      });
+    });
+  });
+
+  // ---- session stats (localStorage) ----
+  const SKEY = "lb_dialer_session";
+  function loadSession() { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch { return {}; } }
+  function saveSession(s) { localStorage.setItem(SKEY, JSON.stringify(s)); }
   function bumpSession(outcome) {
-    const s = loadSession();
-    s.total = (s.total || 0) + 1;
-    s[outcome] = (s[outcome] || 0) + 1;
-    s.last = new Date().toISOString();
-    saveSession(s);
-    renderSession();
+    const s = loadSession(); s.total = (s.total||0)+1; s[outcome]=(s[outcome]||0)+1; s.last = new Date().toISOString(); saveSession(s); renderSession();
   }
   function renderSession() {
-    const s = loadSession();
-    const el = document.getElementById('session-stats');
-    if (!el) return;
+    const s = loadSession(); const el = document.getElementById('session-stats'); if (!el) return;
     if (!s.total) { el.textContent = "Session: no calls logged yet."; return; }
-    el.innerHTML = `Session: <strong>${s.total}</strong> calls` +
-      (s.interested ? ` · <span style="color:var(--primary);">${s.interested} interested</span>` : "") +
-      (s.connected ? ` · ${s.connected} connected` : "") +
-      (s.voicemail ? ` · ${s.voicemail} voicemail` : "") +
-      ` · <a href="#" onclick="localStorage.removeItem('${SESSION_KEY}'); renderSession(); return false;" style="font-size:0.78rem;">reset</a>`;
+    el.innerHTML = `Session: <strong>${s.total}</strong> calls`
+      + (s.interested ? ` · <span style="color:var(--primary);">${s.interested} interested</span>` : "")
+      + (s.voicemail ? ` · ${s.voicemail} voicemail` : "")
+      + ` · <a href="#" onclick="localStorage.removeItem('${SKEY}'); renderSession(); return false;" style="font-size:0.78rem;">reset</a>`;
   }
   renderSession();
 
-  // Save + Next: AJAX post the form, bump session, then advance to next row
+  // ---- priority list (localStorage) ----
+  const PKEY = "lb_dialer_priority";
+  function loadPri() { try { return JSON.parse(localStorage.getItem(PKEY) || '{}'); } catch { return {}; } }
+  function savePri(m) { localStorage.setItem(PKEY, JSON.stringify(m)); renderPri(); }
+  function togglePriority(bid) {
+    const m = loadPri();
+    if (m[bid]) delete m[bid]; else {
+      const row = document.getElementById('biz-' + bid);
+      const name = row ? row.querySelector('.q-name').textContent : bid;
+      m[bid] = { name, at: new Date().toISOString() };
+    }
+    savePri(m);
+    updatePriorityButton();
+  }
+  window.togglePriority = togglePriority;
+  function renderPri() {
+    const m = loadPri();
+    const keys = Object.keys(m);
+    document.getElementById('priCount').textContent = `${keys.length} shortlisted`;
+    const el = document.getElementById('priList');
+    if (!keys.length) {
+      el.innerHTML = `<p class="muted" style="font-size:0.82rem; margin-bottom:0;">Star a business during the call to shortlist it here — nothing is sent or scheduled, it just keeps the lead handy to come back to.</p>`;
+      return;
+    }
+    el.innerHTML = keys.map(bid => `
+      <div style="padding:0.4rem 0; border-bottom:1px solid var(--border-soft); font-size:0.85rem;">
+        <a href="#biz-${bid}" onclick="(function(){ window.location.hash='#biz-${bid}'; })(); return true;">${m[bid].name}</a>
+        <a href="#" onclick="togglePriority('${bid}'); return false;" style="float:right; font-size:0.78rem;">remove</a>
+      </div>`).join('');
+  }
+  function updatePriorityButton(idx) {
+    const m = loadPri();
+    document.querySelectorAll('[id^="pri-"]').forEach(btn => {
+      const bid = btn.id.replace('pri-', '');
+      if (m[bid]) { btn.textContent = '★ On priority list (click to remove)'; btn.classList.add('active-ok'); }
+      else { btn.textContent = '⭐ Add to my priority list'; btn.classList.remove('active-ok'); }
+    });
+  }
+  renderPri();
+  updatePriorityButton();
+
+  // ---- follow-up (localStorage) ----
+  const FKEY = "lb_dialer_followups";
+  function loadFU() { try { return JSON.parse(localStorage.getItem(FKEY) || '{}'); } catch { return {}; } }
+  function setFollowup(bid, days) {
+    const m = loadFU();
+    const d = new Date(); d.setDate(d.getDate() + days);
+    m[bid] = d.toISOString().slice(0, 10);
+    localStorage.setItem(FKEY, JSON.stringify(m));
+    renderFU(bid);
+  }
+  window.setFollowup = setFollowup;
+  function renderFU(bid) {
+    const m = loadFU();
+    const el = document.getElementById('followup-' + bid);
+    if (!el) return;
+    el.textContent = m[bid] ? `Follow-up scheduled: ${m[bid]}` : 'No follow-up scheduled';
+  }
+  document.querySelectorAll('[id^="followup-"]').forEach(el => renderFU(el.id.replace('followup-', '')));
+
+  // ---- AJAX submit outcome, advance to next ----
   document.querySelectorAll('.dialer-log-form').forEach(form => {
     form.addEventListener('submit', (e) => {
-      const submitter = e.submitter;
-      const wantNext = submitter && submitter.dataset && submitter.dataset.next === "1";
-      if (!wantNext) return; // fall through to regular post
       e.preventDefault();
-      const outcome = form.querySelector('[name=outcome]').value;
+      const outcome = form.querySelector('[name=outcome]:checked');
+      if (!outcome) { alert("Pick an outcome first."); return; }
       const idx = parseInt(form.dataset.idx, 10);
       fetch(form.action, { method: 'POST', body: new FormData(form) })
-        .then(r => {
-          bumpSession(outcome);
+        .then(() => {
+          bumpSession(outcome.value);
           const next = idx + 1;
           if (document.getElementById('panel-' + next)) {
             selectRow(next);
-            const row = document.querySelector(`.dialer-row[data-idx="${next}"]`);
+            const row = document.querySelector(`.q-row[data-idx="${next}"]`);
             if (row) row.scrollIntoView({ behavior:'smooth', block:'center' });
           } else {
-            // End of queue — reload to pick up fresh session stats + queue
             window.location = '/dialer';
           }
         })
-        .catch(() => form.submit());  // fallback to normal post on error
+        .catch(() => form.submit());
     });
   });
 </script>
 
 {% else %}
 <div class="card" style="text-align:center; padding:2rem;">
-  <h2 style="margin-top:0;">The queue is empty</h2>
-  <p class="muted">
-    Businesses appear here once they have a phone number and a score of Class A, B, or review.
-  </p>
+  <h2 class="mt-0">The queue is empty</h2>
+  <p class="muted">Businesses appear here once they have a phone number and a score of Class A, B, or review.
+  Toggle "Include Class C + D" to sweep the long tail.</p>
   <p><a class="btn" href="/opportunities">Open Opportunities</a></p>
 </div>
 {% endif %}
