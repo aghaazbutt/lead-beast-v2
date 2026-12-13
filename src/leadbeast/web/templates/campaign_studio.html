@@ -120,10 +120,10 @@
       <input type="text" name="customer_value" placeholder="$357 – $745">
     </div>
     <div>
-      <label class="field" for="trade">Trade / industry</label>
+      <label class="field" for="trade">Industry</label>
       <select name="trade" id="trade" required>
         <option value="local_services">🌐 All business types (mixed local services)</option>
-        <option disabled>──────── Trades ────────</option>
+        <option disabled>──────── Industries ────────</option>
         {% for t in trades %}
           {% if t != "local_services" %}
           <option value="{{ t }}" {% if t == "hvac" %}selected{% endif %}>{{ t.replace("_", " ")|title }}</option>

@@ -17,7 +17,7 @@
   <div class="stat-card"><label>Source records fetched</label><span class="stat-value">{{ stats.source_records }}</span></div>
   <div class="stat-card"><label>New businesses</label><span class="stat-value">{{ stats.new }}</span></div>
   <div class="stat-card"><label>Merged into existing</label><span class="stat-value">{{ stats.merged }}</span></div>
-  <div class="stat-card"><label>Trade</label><span class="stat-value" style="font-size:1rem;">{{ trade }}</span></div>
+  <div class="stat-card"><label>Industry</label><span class="stat-value" style="font-size:1rem;">{{ trade }}</span></div>
 </div>
 
 {% if preview %}
@@ -49,7 +49,7 @@
         <tr style="text-align:left; border-bottom: 1px solid var(--border);">
           <th style="padding:8px"><input type="checkbox" id="selAll" onclick="toggleAll(this)"></th>
           <th style="padding:8px">Business</th>
-          <th style="padding:8px">Trade</th>
+          <th style="padding:8px">Industry</th>
           <th style="padding:8px">Domain</th>
           <th style="padding:8px">Phone</th>
           <th style="padding:8px">City</th>

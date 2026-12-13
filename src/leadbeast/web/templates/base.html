@@ -18,37 +18,21 @@
     </a>
 
     <nav style="display:flex; flex-direction:column; gap:0.1rem;">
-      <div class="section-label">Set up</div>
+      <!-- Seven screens per Product Feature Document v1.4 §3.
+           Everything else (map targeting, research tasks, market/learning,
+           skill profiles, CSV import) is a tab or feature inside these. -->
       <a href="/campaigns/new" class="nav-link">Campaign Studio</a>
-      <a href="/campaigns" class="nav-link">All campaigns</a>
-      <a href="/skill-profiles" class="nav-link">Skill profiles</a>
-      <a href="/prospects" class="nav-link">Import CSV</a>
-
-      <div class="section-label">Find and judge</div>
       <a href="/opportunities" class="nav-link">Opportunities</a>
       <a href="/business/latest" class="nav-link">Business 360</a>
-      <a href="/map" class="nav-link">Map targeting</a>
-
-      <div class="section-label">Reach and win</div>
       <a href="/dialer" class="nav-link">
-        Dialer board
-        <span class="badge badge-new">New</span>
+        Dialer Board
       </a>
-      <a href="/opportunities?view=reports" class="nav-link">Visibility reports</a>
-      <a href="/customers" class="nav-link">Customers</a>
-
-      <div class="section-label">Learn</div>
-      <a href="/market" class="nav-link">Market and learning</a>
-
-      <div class="section-label">Panic</div>
+      <a href="/customers" class="nav-link">Clients</a>
       <a href="/alerts" class="nav-link">
         Panic Alerts
         <span class="badge badge-count" id="alert-badge" hx-get="/alerts/count" hx-trigger="load, every 30s" hx-swap="innerHTML">0</span>
       </a>
-
-      <div class="section-label">Protect and run</div>
-      <a href="/sources" class="nav-link">Sources, cost, accuracy</a>
-      <a href="/research" class="nav-link">Research tasks</a>
+      <a href="/sources" class="nav-link">Sources and health</a>
     </nav>
 
     <div class="sidebar-pack">

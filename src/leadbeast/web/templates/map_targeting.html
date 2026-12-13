@@ -35,9 +35,9 @@
     </div>
   </div>
   <div style="margin-bottom:0.75rem;">
-    <label class="field" style="display:inline-block; margin-right:0.5rem;">Filter by trade</label>
+    <label class="field" style="display:inline-block; margin-right:0.5rem;">Filter by Industry</label>
     <select id="trade" style="display:inline-block; width:auto;">
-      <option value="">All trades</option>
+      <option value="">All industries</option>
       {% for t in trades %}
       <option value="{{ t }}">{{ t.replace("_", " ")|title }}</option>
       {% endfor %}
