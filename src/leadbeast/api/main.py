@@ -2174,17 +2174,18 @@ async def opportunities_csv(campaign: str | None = None) -> HTMLResponse:
     w = csv.writer(buf)
     w.writerow([
         "business_name", "trade", "size_band", "class", "total",
-        "need", "ability", "timing", "reach", "confidence", "gap_summary", "status",
+        "gap_summary", "status", "phone",
     ])
     try:
         async with session_scope() as s:
-            rows = await opportunity_rows(s, campaign_id=UUID(campaign) if campaign else None)
+            rows = await opportunity_rows(
+                s, limit=1000,
+                campaign_id=UUID(campaign) if campaign else None,
+            )
             for r in rows:
                 w.writerow([
                     r.name, r.trade or "", r.size_band, r.cls,
-                    f"{r.total:.1f}", f"{r.need:.1f}", f"{r.ability:.1f}",
-                    f"{r.timing:.1f}", f"{r.reach:.1f}", r.confidence,
-                    r.gap_summary, r.status,
+                    f"{r.total:.1f}", r.gap_summary, r.status, r.phone or "",
                 ])
     except Exception as e:
         logger.warning("opportunities.csv_error", error=str(e))
