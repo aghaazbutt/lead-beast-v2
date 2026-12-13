@@ -215,9 +215,11 @@
   </table>
 </div>
 <!-- Pager -->
-{% if page > 1 or has_next_page %}
+{% if total and total > 0 %}
 <div class="card flex flex-between flex-center" style="padding:0.75rem 1.25rem; margin-top:0;">
-  <span class="muted" style="font-size:0.85rem;">Page {{ page }} · showing {{ rows|length }}</span>
+  <span class="muted" style="font-size:0.85rem;">
+    Page {{ page }} of {{ total_pages }} · showing {{ rows|length }} of {{ total }}
+  </span>
   <div class="flex gap-sm">
     {% if page > 1 %}
     <a class="btn secondary" href="?page={{ page - 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}" style="padding:4px 12px; font-size:0.82rem;">← Previous</a>

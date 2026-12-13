@@ -122,6 +122,47 @@ async def opportunity_rows(
     return rows
 
 
+async def opportunity_count(
+    session: AsyncSession, *,
+    campaign_id: UUID | None = None,
+    cls_filter: str | None = None,
+    include_hidden: bool = False,
+    only_hidden: bool = False,
+) -> int:
+    """Total matching rows — same filters as opportunity_rows, no limit/offset."""
+    subq = (
+        select(
+            ScoreSnapshot.business_id,
+            func.max(ScoreSnapshot.created_at).label("latest_at"),
+        )
+        .group_by(ScoreSnapshot.business_id)
+        .subquery()
+    )
+    stmt = (
+        select(func.count())
+        .select_from(ScoreSnapshot)
+        .join(subq, (ScoreSnapshot.business_id == subq.c.business_id)
+                   & (ScoreSnapshot.created_at == subq.c.latest_at))
+        .join(Business, Business.id == ScoreSnapshot.business_id)
+    )
+    if campaign_id is not None:
+        stmt = stmt.where(ScoreSnapshot.campaign_id == campaign_id)
+    if cls_filter:
+        stmt = stmt.where(ScoreSnapshot.cls == cls_filter)
+    if not include_hidden or only_hidden:
+        _hides = (await session.execute(
+            select(OpportunityHide.business_id)
+            .where(OpportunityHide.restored_at.is_(None))
+        )).scalars().all()
+        if only_hidden:
+            if not _hides:
+                return 0
+            stmt = stmt.where(Business.id.in_(set(_hides)))
+        elif _hides:
+            stmt = stmt.where(Business.id.notin_(set(_hides)))
+    return int((await session.execute(stmt)).scalar() or 0)
+
+
 async def opportunity_stats(
     session: AsyncSession, *,
     campaign_id: UUID | None = None,

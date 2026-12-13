@@ -141,6 +141,7 @@ async def opportunities(
 ) -> HTMLResponse:
     from sqlalchemy import select as _select
     from leadbeast.api.campaigns import unprocessed_count
+    from leadbeast.api.queries import opportunity_count
     from leadbeast.core.models import Campaign as _Campaign
     campaign_uuid: UUID | None = None
     if campaign:
@@ -163,6 +164,9 @@ async def opportunities(
                 campaign_id=campaign_uuid,
                 cls_filter=cls, gap_filter=gap, sort=sort,
                 only_hidden=only_hidden,
+            )
+            total = await opportunity_count(
+                s, campaign_id=campaign_uuid, cls_filter=cls, only_hidden=only_hidden,
             )
             stats = await opportunity_stats(s, campaign_id=campaign_uuid)
             unprocessed = await unprocessed_count(s)
@@ -215,9 +219,59 @@ async def opportunities(
             "only_hidden": only_hidden,
             "page": page,
             "per_page": per_page,
-            "has_next_page": len(rows) == per_page,
+            "total": total,
+            "total_pages": max(1, (total + per_page - 1) // per_page),
+            "has_next_page": (offset + len(rows)) < total,
         },
     )
+
+
+@app.get("/api/opportunities")
+async def api_opportunities(
+    campaign: str | None = None,
+    cls: str | None = None,
+    page: int = 1,
+    per_page: int = 50,
+    sort: str = "score_desc",
+) -> dict:
+    """JSON contract for opportunities list — pagination aware.
+
+    Shape: { page, per_page, total, total_pages, rows: [...] }
+    """
+    from leadbeast.api.queries import opportunity_count
+    cu: UUID | None = None
+    if campaign:
+        try:
+            cu = UUID(campaign)
+        except ValueError:
+            cu = None
+    page = max(1, int(page))
+    per_page = min(200, max(1, int(per_page)))
+    offset = (page - 1) * per_page
+    async with session_scope() as s:
+        rows = await opportunity_rows(
+            s, limit=per_page, offset=offset, campaign_id=cu, cls_filter=cls, sort=sort,
+        )
+        total = await opportunity_count(s, campaign_id=cu, cls_filter=cls)
+    return {
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "total_pages": max(1, (total + per_page - 1) // per_page),
+        "rows": [
+            {
+                "business_id": str(r.business_id),
+                "name": r.name,
+                "trade": r.trade,
+                "size_band": r.size_band,
+                "cls": r.cls,
+                "total": r.total,
+                "gap_summary": r.gap_summary,
+                "status": r.status,
+                "phone": r.phone,
+            } for r in rows
+        ],
+    }
 
 
 @app.get("/campaigns", response_class=HTMLResponse)
