@@ -2164,6 +2164,41 @@ async def research_task_submit(
     return RedirectResponse(f"/research/{task_id}", status_code=303)  # type: ignore[return-value]
 
 
+@app.post("/research/autorun", response_class=JSONResponse)
+async def research_autorun_batch(limit: int = 50) -> JSONResponse:
+    """Run the HTTP-only auto-researcher over `limit` pending tasks.
+
+    Resolves what can be read without a browser (YP, BBB, Indeed, Meta Ad
+    Library). Browser-only sources (Yelp/LinkedIn/Facebook) are counted as
+    `browser_required` so the operator sees they're still waiting on human
+    (or a future Playwright backend).
+    """
+    from leadbeast.research.autorun import run_batch
+    try:
+        async with session_scope() as s:
+            counts = await run_batch(s, limit=max(1, min(500, int(limit))))
+    except Exception as e:
+        logger.warning("research.autorun_error", error=str(e))
+        return JSONResponse({"error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, "counts": counts})
+
+
+@app.post("/research/{task_id}/autorun", response_class=JSONResponse)
+async def research_autorun_one(task_id: str) -> JSONResponse:
+    """Auto-run a single task (debug/retry handle)."""
+    from leadbeast.research.autorun import run_one
+    try:
+        async with session_scope() as s:
+            res = await run_one(s, task_id=UUID(task_id))
+    except Exception as e:
+        logger.warning("research.autorun_one_error", error=str(e))
+        return JSONResponse({"error": str(e)}, status_code=500)
+    if res is None:
+        return JSONResponse({"ok": False, "reason": "skipped_or_browser_required"})
+    return JSONResponse({"ok": True, "outcome": res.outcome, "value": res.value,
+                          "confidence": res.confidence})
+
+
 @app.get("/opportunities.csv")
 async def opportunities_csv(campaign: str | None = None) -> HTMLResponse:
     """Export the current opportunities table as CSV."""
