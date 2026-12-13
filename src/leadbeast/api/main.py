@@ -1401,6 +1401,161 @@ async def skill_profiles_create(
     return RedirectResponse("/skill-profiles", status_code=303)  # type: ignore[return-value]
 
 
+@app.post("/customers", response_class=HTMLResponse)
+async def customers_create(
+    request: Request,
+    name: str = Form(...),
+    status: str = Form("active"),
+    monthly_fee: float = Form(0.0),
+    notes: str = Form(""),
+) -> HTMLResponse:
+    """Clients CRUD — add a row from the Clients screen (v1.4 §7.5)."""
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Business as _Business, CustomerRecord
+    try:
+        async with session_scope() as s:
+            biz = _Business(id=new_id(), canonical_name=name.strip(), status="won")
+            s.add(biz); await s.flush()
+            s.add(CustomerRecord(
+                id=new_id(),
+                business_id=biz.id,
+                status=status if status in ("active", "inactive", "new_customer") else "active",
+                monthly_fee=monthly_fee if monthly_fee > 0 else None,
+                notes=notes or None,
+            ))
+    except Exception as e:
+        logger.warning("customers_create.error", error=str(e))
+    return RedirectResponse("/customers", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/customers/{customer_id}/edit", response_class=HTMLResponse)
+async def customers_edit(
+    request: Request, customer_id: str,
+    status: str = Form(...), monthly_fee: float = Form(0.0), notes: str = Form(""),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.models import CustomerRecord
+    try:
+        async with session_scope() as s:
+            c = await s.get(CustomerRecord, UUID(customer_id))
+            if c:
+                if status in ("active", "inactive", "new_customer"):
+                    c.status = status
+                if monthly_fee > 0:
+                    c.monthly_fee = monthly_fee
+                if notes:
+                    c.notes = notes
+    except Exception as e:
+        logger.warning("customers_edit.error", error=str(e))
+    return RedirectResponse("/customers", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/customers/{customer_id}/delete", response_class=HTMLResponse)
+async def customers_delete(request: Request, customer_id: str) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import delete as _delete
+    from leadbeast.core.models import CustomerRecord
+    try:
+        async with session_scope() as s:
+            await s.execute(_delete(CustomerRecord).where(CustomerRecord.id == UUID(customer_id)))
+    except Exception as e:
+        logger.warning("customers_delete.error", error=str(e))
+    return RedirectResponse("/customers", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/dnc", response_class=HTMLResponse)
+async def dnc_add(
+    request: Request,
+    kind: str = Form(...),   # phone | email | domain
+    value: str = Form(...),
+    reason: str = Form("operator_added"),
+) -> HTMLResponse:
+    """Clients-screen DNC panel (v1.4 §3.5)."""
+    import hashlib as _h
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Suppression as _Supp
+    if kind not in ("phone", "email", "domain"):
+        return HTMLResponse("bad kind", status_code=400)
+    try:
+        async with session_scope() as s:
+            s.add(_Supp(
+                id=new_id(), kind=kind,
+                value_hash=_h.sha256(value.strip().encode()).hexdigest(),
+                reason=reason, source="clients_panel",
+            ))
+    except Exception as e:
+        logger.warning("dnc_add.error", error=str(e))
+    return RedirectResponse("/customers", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/watches/{watch_id}/edit", response_class=HTMLResponse)
+async def watch_edit(
+    request: Request, watch_id: str,
+    name: str = Form(""), min_pressure: int = Form(60),
+    rising_only: str = Form(""), enabled: str = Form("on"),
+) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.models import PanicWatch
+    try:
+        async with session_scope() as s:
+            w = await s.get(PanicWatch, UUID(watch_id))
+            if w:
+                if name: w.name = name.strip()
+                w.enabled = bool(enabled)
+                rule = dict(w.rule or {})
+                rule["min_pressure"] = int(min_pressure)
+                rule["rising_only"] = bool(rising_only)
+                w.rule = rule
+    except Exception as e:
+        logger.warning("watch_edit.error", error=str(e))
+    return RedirectResponse("/alerts", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/watches/{watch_id}/delete", response_class=HTMLResponse)
+async def watch_delete(request: Request, watch_id: str) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import delete as _delete
+    from leadbeast.core.models import PanicWatch
+    try:
+        async with session_scope() as s:
+            await s.execute(_delete(PanicWatch).where(PanicWatch.id == UUID(watch_id)))
+    except Exception as e:
+        logger.warning("watch_delete.error", error=str(e))
+    return RedirectResponse("/alerts", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/watches/{watch_id}/toggle", response_class=HTMLResponse)
+async def watch_toggle(request: Request, watch_id: str) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.models import PanicWatch
+    try:
+        async with session_scope() as s:
+            w = await s.get(PanicWatch, UUID(watch_id))
+            if w: w.enabled = not w.enabled
+    except Exception as e:
+        logger.warning("watch_toggle.error", error=str(e))
+    return RedirectResponse("/alerts", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/sources/{source_id}/toggle", response_class=JSONResponse)
+async def source_toggle(source_id: str) -> JSONResponse:
+    """v1.4 §7.7 — toggle automation_allowed for a source adapter (Free)."""
+    from sqlalchemy import update as _update
+    from leadbeast.core.models import SourceRegistry
+    try:
+        async with session_scope() as s:
+            reg = await s.get(SourceRegistry, source_id)
+            if reg is None:
+                return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+            reg.automation_allowed = not reg.automation_allowed
+            return JSONResponse({"ok": True, "enabled": reg.automation_allowed})
+    except Exception as e:
+        logger.warning("source_toggle.error", error=str(e))
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
 @app.get("/customers", response_class=HTMLResponse)
 async def customers_page(request: Request) -> HTMLResponse:
     """Customer directory (M11) — won leads tracked here."""

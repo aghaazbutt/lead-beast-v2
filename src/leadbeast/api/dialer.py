@@ -283,6 +283,17 @@ async def dialer_queue(
     visibility/snapshot/activity/history/offer payload. All other rows get the
     cheap queue-view payload.
     """
+    # v1.4 §7.4 — the Dialer queue is "leads approved for hand-off in Business
+    # 360". Leads without a phone are still listed (the contact card may still
+    # have an email, form, or address). `include_lower` falls back to scored
+    # Class A/B/review when no hand-offs exist yet, so the board isn't empty
+    # before the first approval.
+    from leadbeast.core.models import Handoff as _Handoff
+    approved_ids = (await session.execute(
+        select(_Handoff.business_id).where(_Handoff.status.in_(["queued", "sent"])).distinct()
+    )).scalars().all()
+    approved_set = set(approved_ids)
+
     latest_snap = (
         select(
             ScoreSnapshot.business_id,
@@ -291,17 +302,22 @@ async def dialer_queue(
         .group_by(ScoreSnapshot.business_id)
         .subquery()
     )
-    allowed_classes = ["A", "B", "review", "C", "D"] if include_lower else ["A", "B", "review"]
     stmt = (
         select(Business, ScoreSnapshot)
         .join(latest_snap, latest_snap.c.business_id == ScoreSnapshot.business_id)
         .where(ScoreSnapshot.created_at == latest_snap.c.latest)
         .where(ScoreSnapshot.business_id == Business.id)
-        .where(Business.phone_e164.isnot(None))
-        .where(ScoreSnapshot.cls.in_(allowed_classes))
         .order_by(ScoreSnapshot.total.desc())
         .limit(limit)
     )
+    if approved_set:
+        stmt = stmt.where(Business.id.in_(approved_set))
+    elif include_lower:
+        # No approvals yet — show everything scored so the board isn't empty.
+        pass
+    else:
+        # No approvals, strict mode: show only Class A/B/review
+        stmt = stmt.where(ScoreSnapshot.cls.in_(["A", "B", "review"]))
     rows = (await session.execute(stmt)).all()
 
     out: list[DialerRow] = []

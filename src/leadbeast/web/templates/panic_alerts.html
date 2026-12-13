@@ -58,7 +58,7 @@
       {% if watches %}
       {% for w in watches %}
       <div style="border-bottom:1px solid var(--border); padding:10px 0;">
-        <div style="display:flex; justify-content:space-between;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
           <div>
             <strong>{{ w.name }}</strong>
             <div class="muted" style="font-size:0.85rem; margin-top:4px;">
@@ -67,11 +67,27 @@
               {% if w.rule.rising_only %}· rising only{% endif %}
             </div>
           </div>
-          <label class="toggle">
-            <input type="checkbox" {% if w.enabled %}checked{% endif %} disabled>
-            <span class="slider"></span>
-          </label>
+          <form method="post" action="/watches/{{ w.id }}/toggle" style="margin:0;">
+            <button type="submit" style="background:none; border:0; cursor:pointer; padding:0;">
+              <label class="toggle">
+                <input type="checkbox" {% if w.enabled %}checked{% endif %} disabled>
+                <span class="slider"></span>
+              </label>
+            </button>
+          </form>
         </div>
+        <details style="margin-top:0.5rem;">
+          <summary style="font-size:0.78rem; color:var(--text-muted); cursor:pointer;">Edit / delete</summary>
+          <form method="post" action="/watches/{{ w.id }}/edit" style="margin-top:0.5rem; display:grid; grid-template-columns: 2fr 1fr auto auto; gap:0.4rem; align-items:end;">
+            <input type="text" name="name" value="{{ w.name }}" placeholder="name" required style="padding:4px 8px; font-size:0.78rem;">
+            <input type="number" name="min_pressure" value="{{ w.rule.min_pressure or 60 }}" style="padding:4px 8px; font-size:0.78rem;">
+            <button class="btn" type="submit" style="padding:4px 10px; font-size:0.78rem;">Save</button>
+          </form>
+          <form method="post" action="/watches/{{ w.id }}/delete" style="margin-top:0.4rem; display:inline;"
+                onsubmit="return confirm('Delete this watch?');">
+            <button class="btn secondary" type="submit" style="padding:4px 10px; font-size:0.78rem; color:var(--danger);">🗑 Delete watch</button>
+          </form>
+        </details>
       </div>
       {% endfor %}
       {% else %}

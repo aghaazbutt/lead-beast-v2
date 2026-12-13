@@ -1,16 +1,33 @@
 {% extends "base.html" %}
-{% block title %}Customers — LeadBeast{% endblock %}
+{% block title %}Clients — LeadBeast{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Customers</h1>
-  <p class="subtitle">Won leads become customers here. M11 directory skeleton — full expansion rules come later.</p>
+  <h1>Clients</h1>
+  <p class="subtitle">Won customers tracked here. Add, edit and delete inline (v1.4 §7.5). Do-not-contact panel below.</p>
 </div>
 
 <div class="stat-row">
-  <div class="stat-card"><label>Active customers</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "active")|list|length }}</span></div>
-  <div class="stat-card"><label>Paused</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "paused")|list|length }}</span></div>
-  <div class="stat-card"><label>Churned</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "churned")|list|length }}</span></div>
-  <div class="stat-card"><label>Total</label><span class="stat-value">{{ rows|length }}</span></div>
+  <div class="stat-card"><label>All</label><span class="stat-value">{{ rows|length }}</span></div>
+  <div class="stat-card"><label>Active</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "active")|list|length }}</span></div>
+  <div class="stat-card"><label>Inactive</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "inactive")|list|length }}</span></div>
+  <div class="stat-card"><label>New customer</label><span class="stat-value" style="color:var(--primary);">{{ rows|selectattr("status", "equalto", "new_customer")|list|length }}</span></div>
+</div>
+
+<div class="card">
+  <h3 class="mt-0">Add a client</h3>
+  <form method="post" action="/customers" style="display:grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap:0.5rem; align-items:end;">
+    <div><label class="field">Name</label><input type="text" name="name" required></div>
+    <div><label class="field">Status</label>
+      <select name="status">
+        <option value="active">Active</option>
+        <option value="inactive">Inactive</option>
+        <option value="new_customer">New customer</option>
+      </select>
+    </div>
+    <div><label class="field">Monthly fee ($)</label><input type="number" step="0.01" name="monthly_fee" placeholder="149"></div>
+    <div><label class="field">Notes</label><input type="text" name="notes"></div>
+    <button class="btn" type="submit">+ Add</button>
+  </form>
 </div>
 
 {% if rows %}
@@ -18,10 +35,11 @@
   <table class="data">
     <thead>
       <tr>
-        <th style="padding-left:1.25rem;">Customer</th>
+        <th style="padding-left:1.25rem;">Client</th>
         <th>Status</th>
-        <th>Monthly fee</th>
+        <th>Monthly</th>
         <th>Started</th>
+        <th style="padding-right:1.25rem;">Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -31,23 +49,52 @@
           <a href="/business/{{ r.business_id }}"><strong>{{ r.business_id[:8] }}…</strong></a>
         </td>
         <td>
-          {% if r.status == 'active' %}<span class="status-pill ok">Active</span>
-          {% elif r.status == 'paused' %}<span class="status-pill warn">Paused</span>
-          {% elif r.status == 'churned' %}<span class="status-pill alert">Churned</span>
-          {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
+          <form method="post" action="/customers/{{ r.id }}/edit" style="margin:0;">
+            <select name="status" onchange="this.form.submit()" style="padding:4px 8px; font-size:0.78rem;">
+              <option value="active" {% if r.status == 'active' %}selected{% endif %}>Active</option>
+              <option value="inactive" {% if r.status == 'inactive' %}selected{% endif %}>Inactive</option>
+              <option value="new_customer" {% if r.status == 'new_customer' %}selected{% endif %}>New customer</option>
+            </select>
+          </form>
         </td>
         <td>{% if r.monthly_fee %}${{ "%.0f"|format(r.monthly_fee) }}/mo{% else %}—{% endif %}</td>
-        <td class="muted">{{ r.started_at.strftime("%b %d, %Y") }}</td>
+        <td class="muted" style="font-size:0.82rem;">{{ r.started_at.strftime("%b %d, %Y") }}</td>
+        <td style="padding-right:1.25rem;">
+          <form method="post" action="/customers/{{ r.id }}/delete" style="display:inline;"
+                onsubmit="return confirm('Delete this client?');">
+            <button class="btn secondary" type="submit" style="padding:4px 10px; font-size:0.78rem; color:var(--danger);">🗑 Delete</button>
+          </form>
+        </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% else %}
-<div class="card" style="text-align:center; padding:3rem 1rem;">
-  <h2 class="mt-0">No customers yet</h2>
-  <p class="muted">A business becomes a customer when you log a <code>won</code> outcome for it. Hook that into your sales process and they'll appear here.</p>
-  <p class="mt-md"><a class="btn" href="/opportunities">Open Opportunities</a></p>
+<div class="card" style="text-align:center; padding:2rem;">
+  <h2 class="mt-0">No clients yet</h2>
+  <p class="muted">Add one above, or mark a Business 360 lead "Won" to create one automatically.</p>
 </div>
 {% endif %}
+
+<!-- Do-not-contact panel (v1.4 §3.5 — Clients screen includes DNC) -->
+<div class="card">
+  <h3 class="mt-0">Do-not-contact list</h3>
+  <p class="muted" style="font-size:0.82rem;">
+    Any phone, email or domain added here blocks hand-off to EspoCRM and never appears
+    in a dialer queue. Checked before every outbound action.
+  </p>
+  <form method="post" action="/dnc" style="display:grid; grid-template-columns: 1fr 2fr 2fr auto; gap:0.5rem; align-items:end;">
+    <div><label class="field">Kind</label>
+      <select name="kind">
+        <option value="phone">Phone</option>
+        <option value="email">Email</option>
+        <option value="domain">Domain</option>
+      </select>
+    </div>
+    <div><label class="field">Value</label><input type="text" name="value" placeholder="+15185550100 or example.com" required></div>
+    <div><label class="field">Reason</label><input type="text" name="reason" value="operator_added"></div>
+    <button class="btn" type="submit">+ Add to DNC</button>
+  </form>
+</div>
 {% endblock %}
