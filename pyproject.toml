@@ -15,20 +15,16 @@ dependencies = [
     "python-multipart>=0.0.12",
     "httpx[http2]>=0.28",
     "tenacity>=9.0",
-
     # Validation + settings
     "pydantic[email]>=2.9",
     "pydantic-settings>=2.6",
-
     # Database
     "sqlalchemy[asyncio]>=2.0",
     "alembic>=1.14",
     "psycopg[binary,pool]>=3.2",
     "geoalchemy2>=0.16",
-
     # Queue
     "procrastinate>=3.0",
-
     # Parsing + identity
     "selectolax>=0.3.21",
     "lxml>=5.3",
@@ -36,24 +32,20 @@ dependencies = [
     "phonenumbers>=8.13",
     "tldextract>=5.1",
     "usaddress>=0.5.10",
-
     # CLI + logging
     "typer>=0.15",
     "structlog>=24.4",
     "rich>=13.9",
-
     # Report rendering
     "weasyprint>=63.0",
-
     # LLM adapters (ModelClient Protocol)
     "groq>=0.11",
     "google-generativeai>=0.8",
-
     # YAML
     "pyyaml>=6.0",
-
     # UUIDv7
     "uuid-utils>=0.9",
+    "playwright>=1.66.0",
 ]
 
 [project.scripts]

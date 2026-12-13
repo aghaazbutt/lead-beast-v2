@@ -22,26 +22,35 @@
     marks the rest <code>browser_required</code> (Yelp, LinkedIn, Facebook
     need a real browser — Playwright backend is the next add-on).
   </p>
-  <form id="ar_form" onsubmit="return autoRun(event)" style="display:flex; gap:0.5rem; align-items:center;">
+  <form id="ar_form" onsubmit="return autoRun(event, false)" style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
     <label for="ar_limit" style="margin:0;">Batch size</label>
     <input type="number" id="ar_limit" name="limit" value="50" min="1" max="500" style="width:6rem;">
-    <button type="submit" class="btn primary">Run now</button>
+    <button type="submit" class="btn primary">Run HTTP batch</button>
+    <button type="button" class="btn" onclick="autoRun(event, true)">Run browser batch (Playwright)</button>
     <span id="ar_result" style="font-size:0.9rem;"></span>
   </form>
+  <p class="muted" style="margin:0.5rem 0 0; font-size:0.85rem;">
+    HTTP batch handles YP / BBB / Indeed / Meta Ads. Browser batch uses headless
+    Chromium for Yelp / LinkedIn / Facebook — slower (~3s per task) and often
+    hits login walls, which record as <code>not_observed</code>.
+  </p>
 </div>
 
 <script>
-async function autoRun(e) {
-  e.preventDefault();
+async function autoRun(e, useBrowser) {
+  if (e && e.preventDefault) e.preventDefault();
   const limit = document.getElementById('ar_limit').value;
   const out = document.getElementById('ar_result');
-  out.textContent = 'running…';
+  out.textContent = useBrowser ? 'running (browser)…' : 'running…';
+  const url = useBrowser
+    ? '/research/autorun-browser?limit=' + encodeURIComponent(Math.min(limit, 20))
+    : '/research/autorun?limit=' + encodeURIComponent(limit);
   try {
-    const r = await fetch('/research/autorun?limit=' + encodeURIComponent(limit), {method: 'POST'});
+    const r = await fetch(url, {method: 'POST'});
     const j = await r.json();
     const c = j.counts || {};
-    out.textContent = `done — estimated:${c.estimated||0} not_observed:${c.not_observed||0} skipped:${c.skipped||0} browser_required:${c.browser_required||0}`;
-    setTimeout(() => location.reload(), 1200);
+    out.textContent = `done — estimated:${c.estimated||0} not_observed:${c.not_observed||0} skipped:${c.skipped||0}` + (c.browser_required ? ` browser_required:${c.browser_required}` : '');
+    setTimeout(() => location.reload(), 1500);
   } catch (err) {
     out.textContent = 'error: ' + err;
   }

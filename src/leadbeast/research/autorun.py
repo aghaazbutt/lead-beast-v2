@@ -49,8 +49,154 @@ _BLOCK_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
-# Sources we know need a real browser — we skip them in the HTTP runner.
+# Sources we know need a real browser — the HTTP runner skips them and the
+# Playwright runner (`run_batch_browser`) picks them up.
 _NEEDS_BROWSER: set[str] = {"S02", "S13", "S14", "S27", "S35"}
+
+
+def _parse_yelp_browser(body: str) -> AutoResult:
+    """Yelp SERP after Playwright has rendered — JSON-LD or review-count match."""
+    m = re.search(r'(\d+[\d,]*)\s*reviews?', body, re.IGNORECASE)
+    rating = re.search(r'"ratingValue"\s*:\s*"?([0-9.]+)"?', body)
+    if rating:
+        return AutoResult("estimated", f"yelp rating {rating.group(1)}" + (f", {m.group(1)} reviews" if m else ""), "high")
+    if m:
+        return AutoResult("estimated", f"{m.group(1)} reviews visible", "medium")
+    return AutoResult("not_observed", "no visible rating/reviews", "low")
+
+
+def _parse_linkedin_browser(body: str) -> AutoResult:
+    # LinkedIn company search blocks unauthenticated views → the rendered page
+    # usually says "sign in" or shows a login wall. We still capture whether
+    # any result card appeared.
+    if "sign in" in body.lower() and len(body) < 50_000:
+        return AutoResult("not_observed", "login wall (public view empty)", "medium")
+    hits = len(re.findall(r'data-test-id="search-result"|entity-result__content', body))
+    if hits:
+        return AutoResult("estimated", f"{hits} result cards visible", "medium")
+    return AutoResult("not_observed", "no readable company info", "low")
+
+
+def _parse_facebook_browser(body: str) -> AutoResult:
+    if "log in" in body.lower()[:5000] or "create new account" in body.lower()[:5000]:
+        return AutoResult("not_observed", "login required (public page empty)", "medium")
+    hits = len(re.findall(r'role="article"|data-pagelet="SearchResult"', body))
+    if hits:
+        return AutoResult("estimated", f"{hits} result cards visible", "medium")
+    return AutoResult("not_observed", "no readable business info", "low")
+
+
+_BROWSER_PARSERS: dict[str, Any] = {
+    "S02": _parse_yelp_browser,
+    "S13": _parse_linkedin_browser,
+    "S27": _parse_linkedin_browser,
+    "S35": _parse_linkedin_browser,
+    "S14": _parse_facebook_browser,
+}
+
+
+async def _fetch_browser(url: str, *, timeout_ms: int = 15_000) -> tuple[int, str]:
+    """Load `url` in headless Chromium, wait for networkidle, return body html.
+
+    Returns (status, body). status is 0 if the fetch itself failed.
+    """
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError:
+        logger.warning("autorun.playwright_missing")
+        return 0, ""
+    try:
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            try:
+                ctx = await browser.new_context(
+                    user_agent=_USER_AGENT,
+                    viewport={"width": 1280, "height": 800},
+                    locale="en-US",
+                )
+                page = await ctx.new_page()
+                response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                try:
+                    await page.wait_for_load_state("networkidle", timeout=4000)
+                except Exception:
+                    pass
+                status = response.status if response else 0
+                body = await page.content()
+                return status, body
+            finally:
+                await browser.close()
+    except Exception as e:
+        logger.info("autorun.browser_fetch_failed", url=url, error=str(e))
+        return 0, ""
+
+
+async def run_one_browser(session: AsyncSession, *, task_id: UUID) -> AutoResult | None:
+    """Fetch + parse one browser-required task via Playwright."""
+    t = await session.get(ResearchTask, task_id)
+    if t is None or t.status not in ("pending", "assigned"):
+        return None
+    if t.source_id not in _NEEDS_BROWSER:
+        return None  # HTTP runner handles these
+    url = ""
+    if isinstance(t.evidence, dict):
+        url = t.evidence.get("url_opened") or ""
+    if not url:
+        return None
+
+    status, body = await _fetch_browser(url)
+    if _is_blocked(status, body):
+        result = AutoResult("not_observed", f"restricted_or_blocked (HTTP {status})", "low")
+    else:
+        parser = _BROWSER_PARSERS.get(t.source_id)
+        if parser is None:
+            result = AutoResult("not_observed", "no browser parser for source", "low")
+        else:
+            try:
+                result = parser(body)
+            except Exception as e:
+                logger.warning("autorun.browser_parser_error", source=t.source_id, error=str(e))
+                result = AutoResult("unknown", "parser error", "low")
+
+    await submit_task(
+        session,
+        task_id=task_id,
+        outcome=result.outcome,
+        value=result.value,
+        source_url=url,
+        confidence=result.confidence,
+        researcher_id="autorun_browser",
+    )
+    return result
+
+
+async def run_batch_browser(
+    session: AsyncSession, *, limit: int = 20
+) -> dict[str, int]:
+    """Process up to `limit` pending browser-required tasks. One tab at a time
+    to stay polite — scraping scales badly even with headless browsers."""
+    rows = (await session.execute(
+        select(ResearchTask.id)
+        .where(ResearchTask.status.in_(("pending", "assigned")))
+        .where(ResearchTask.source_id.in_(_NEEDS_BROWSER))
+        .order_by(ResearchTask.created_at.asc())
+        .limit(limit)
+    )).scalars().all()
+
+    counts: dict[str, int] = {
+        "verified": 0, "estimated": 0, "not_observed": 0, "unknown": 0, "skipped": 0,
+    }
+    for tid in rows:
+        try:
+            res = await run_one_browser(session, task_id=tid)
+        except Exception as e:
+            logger.warning("autorun.browser_task_error", task_id=str(tid), error=str(e))
+            counts["unknown"] += 1
+            continue
+        if res is None:
+            counts["skipped"] += 1
+        else:
+            counts[res.outcome] = counts.get(res.outcome, 0) + 1
+    return counts
 
 
 @dataclass

@@ -2199,6 +2199,24 @@ async def research_autorun_one(task_id: str) -> JSONResponse:
                           "confidence": res.confidence})
 
 
+@app.post("/research/autorun-browser", response_class=JSONResponse)
+async def research_autorun_browser(limit: int = 20) -> JSONResponse:
+    """Run the Playwright auto-researcher over `limit` browser-required tasks.
+
+    Covers Yelp (S02), LinkedIn (S13/S27/S35) and Facebook (S14). One tab at
+    a time to stay polite; unauthenticated pages often show login walls, so
+    most results will still land as `not_observed` with reason recorded.
+    """
+    from leadbeast.research.autorun import run_batch_browser
+    try:
+        async with session_scope() as s:
+            counts = await run_batch_browser(s, limit=max(1, min(100, int(limit))))
+    except Exception as e:
+        logger.warning("research.autorun_browser_error", error=str(e))
+        return JSONResponse({"error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, "counts": counts})
+
+
 @app.get("/opportunities.csv")
 async def opportunities_csv(campaign: str | None = None) -> HTMLResponse:
     """Export the current opportunities table as CSV."""
