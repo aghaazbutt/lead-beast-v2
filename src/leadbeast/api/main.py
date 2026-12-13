@@ -157,6 +157,8 @@ async def opportunities(
     # v1.4 §7.1 — Hidden tab
     view = request.query_params.get("view", "")
     only_hidden = (view == "hidden")
+    latest_banner = None
+    total = 0
     try:
         async with session_scope() as s:
             rows = await opportunity_rows(

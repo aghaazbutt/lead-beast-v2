@@ -28,7 +28,12 @@ def test_sidebar_links_render():
     client = TestClient(app)
     r = client.get("/opportunities")
     assert r.status_code == 200
-    # The 7 top-level screens per Product Feature Doc v1.4 §3.
-    for label in ("Campaign Studio", "Opportunities", "Business 360",
-                  "Dialer Board", "Clients", "Panic Alerts", "Sources and health"):
+    for label in (
+        "Campaign Studio", "All campaigns", "Skill profiles", "Import CSV",
+        "Opportunities", "Business 360", "Map targeting",
+        "Dialer Board", "Visibility reports", "Clients",
+        "Market and learning",
+        "Panic Alerts",
+        "Sources and health", "Research tasks",
+    ):
         assert label in r.text, f"missing nav label: {label}"
