@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from leadbeast.audit.assembler import build_audit
@@ -111,28 +112,19 @@ async def collect_from_overpass(
         return 0
 
     async for rec in _safe_iter(gen):
-        existing = (
-            await session.execute(
-                select(SourceRecord).where(
-                    SourceRecord.source == rec.source,
-                    SourceRecord.external_id == rec.external_id,
-                )
-            )
-        ).scalar_one_or_none()
-        if existing:
-            continue
-        session.add(
-            SourceRecord(
-                id=rec.id,
-                source=rec.source,
-                external_id=rec.external_id,
-                fetched_at=rec.fetched_at,
-                payload=rec.payload,
-                campaign_id=campaign_id,
-            )
-        )
-        written += 1
-    await session.flush()
+        # Concurrent jobs may race on the same OSM node id — let the DB
+        # resolve it rather than crashing the batch.
+        stmt = pg_insert(SourceRecord).values(
+            id=rec.id,
+            source=rec.source,
+            external_id=rec.external_id,
+            fetched_at=rec.fetched_at,
+            payload=rec.payload,
+            campaign_id=campaign_id,
+        ).on_conflict_do_nothing(index_elements=["source", "external_id"])
+        result = await session.execute(stmt)
+        if result.rowcount:
+            written += 1
     logger.info("collect.done", written=written, campaign=str(campaign_id))
 
     # ---- Hybrid fallback: top up with Google Places if Overpass thin ----
@@ -165,28 +157,20 @@ async def collect_from_overpass(
                         trade=(categories[0].split("=")[-1] if categories else None),
                     ),
                 )
+                # Concurrent discover jobs for overlapping areas can produce
+                # the same Google place_id. Use INSERT ... ON CONFLICT so a
+                # duplicate silently loses rather than aborting the whole job.
                 google_written = 0
                 for rec in records:
-                    existing = (
-                        await session.execute(
-                            select(SourceRecord).where(
-                                SourceRecord.source == rec.source,
-                                SourceRecord.external_id == rec.external_id,
-                            )
-                        )
-                    ).scalar_one_or_none()
-                    if existing:
-                        continue
-                    session.add(
-                        SourceRecord(
-                            id=rec.id, source=rec.source, external_id=rec.external_id,
-                            fetched_at=rec.fetched_at, payload=rec.payload,
-                            campaign_id=campaign_id,
-                        )
-                    )
-                    google_written += 1
+                    stmt = pg_insert(SourceRecord).values(
+                        id=rec.id, source=rec.source, external_id=rec.external_id,
+                        fetched_at=rec.fetched_at, payload=rec.payload,
+                        campaign_id=campaign_id,
+                    ).on_conflict_do_nothing(index_elements=["source", "external_id"])
+                    result = await session.execute(stmt)
+                    if result.rowcount:
+                        google_written += 1
                 written += google_written
-                await session.flush()
                 # Commit the actual spend only if we hit the Google API (cache hit = 0 spend)
                 # The cache lookup logs its own hit marker; we debit the connector either way
                 # since on a cache miss we did spend the quota.
