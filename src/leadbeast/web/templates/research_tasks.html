@@ -15,6 +15,40 @@
   <div class="stat-card"><label>Total</label><span class="stat-value">{{ counts.pending|default(0) + counts.completed|default(0) + counts.assigned|default(0) }}</span></div>
 </div>
 
+<div class="card" style="margin-top:0.75rem;">
+  <h2>Auto-runner</h2>
+  <p class="muted" style="margin-bottom:0.5rem;">
+    Resolves YP / BBB / Indeed / Meta Ad Library tasks over plain HTTP and
+    marks the rest <code>browser_required</code> (Yelp, LinkedIn, Facebook
+    need a real browser — Playwright backend is the next add-on).
+  </p>
+  <form id="ar_form" onsubmit="return autoRun(event)" style="display:flex; gap:0.5rem; align-items:center;">
+    <label for="ar_limit" style="margin:0;">Batch size</label>
+    <input type="number" id="ar_limit" name="limit" value="50" min="1" max="500" style="width:6rem;">
+    <button type="submit" class="btn primary">Run now</button>
+    <span id="ar_result" style="font-size:0.9rem;"></span>
+  </form>
+</div>
+
+<script>
+async function autoRun(e) {
+  e.preventDefault();
+  const limit = document.getElementById('ar_limit').value;
+  const out = document.getElementById('ar_result');
+  out.textContent = 'running…';
+  try {
+    const r = await fetch('/research/autorun?limit=' + encodeURIComponent(limit), {method: 'POST'});
+    const j = await r.json();
+    const c = j.counts || {};
+    out.textContent = `done — estimated:${c.estimated||0} not_observed:${c.not_observed||0} skipped:${c.skipped||0} browser_required:${c.browser_required||0}`;
+    setTimeout(() => location.reload(), 1200);
+  } catch (err) {
+    out.textContent = 'error: ' + err;
+  }
+  return false;
+}
+</script>
+
 <div class="card">
   <h2>
     Open tasks
