@@ -111,7 +111,8 @@ def test_failed_vitality_yields_class_D():
     assert r.cls == "D"
 
 
-def test_open_conflict_yields_review():
+def test_open_conflict_yields_R():
+    """lb-score-1.1 §8.2.9 — conflicting evidence → class R (no score)."""
     biz_id = new_id()
     pack = _make_pack()
     base = _base_facts(biz_id)
@@ -126,7 +127,7 @@ def test_open_conflict_yields_review():
         has_usable_contact=True,
     )
     r = score(facts, pack)
-    assert r.cls == "review"
+    assert r.cls == "R"
 
 
 def test_adding_unknown_signal_never_raises_score():

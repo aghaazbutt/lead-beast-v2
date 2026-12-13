@@ -67,26 +67,35 @@ def _usable(fact_state: str) -> bool:
 
 def _part_score(
     weights: list[SignalWeight], facts: Facts, max_points: float
-) -> tuple[float, float, list[Reason]]:
-    """Return (points, coverage, reasons) for one part."""
+) -> tuple[float, float, float, list[Reason]]:
+    """lb-score-1.1 per-part: (earned, available, coverage, reasons).
+
+    `earned`     = sum(weight × value) over usable signals, scaled to max_points
+                   proportional to **available** (not total pack weight).
+    `available`  = share of max_points that corresponds to signals we checked.
+                   Unknown / not_checked signals leave available smaller but
+                   never penalise earned.
+    `coverage`   = available ÷ max_points, kept for display / class gating.
+    """
     total_weight = sum(sw.weight for sw in weights)
     if total_weight == 0 or max_points == 0:
-        return 0.0, 1.0, []
+        return 0.0, 0.0, 1.0, []
 
     numerator = 0.0
-    denominator_usable = 0.0
+    usable_weight = 0.0
     reasons: list[Reason] = []
+    part_name = _part_from_weights(weights)
 
     for sw in weights:
         state = facts.state(sw.signal)
         if _usable(state):
             value = _value_for(state, sw)
             numerator += sw.weight * value
-            denominator_usable += sw.weight
+            usable_weight += sw.weight
             if value > 0:
                 reasons.append(
                     Reason(
-                        part=_part_from_weights(weights),
+                        part=part_name,
                         direction="positive" if value >= 0.5 else "negative",
                         signal=sw.signal,
                         weight=sw.weight,
@@ -95,14 +104,14 @@ def _part_score(
                     )
                 )
 
-    coverage = denominator_usable / total_weight
-    if denominator_usable == 0:
-        points = 0.0
+    coverage = usable_weight / total_weight
+    available = max_points * coverage
+    if usable_weight == 0:
+        earned = 0.0
     else:
-        raw = numerator / denominator_usable  # 0..1
-        points = max_points * raw * coverage
+        earned = max_points * (numerator / total_weight)  # = max_points * raw * coverage
 
-    return round(points, 2), round(coverage, 3), reasons
+    return round(earned, 2), round(available, 2), round(coverage, 3), reasons
 
 
 def _part_from_weights(weights: list[SignalWeight]) -> PartName:
@@ -132,45 +141,43 @@ def _confidence(coverage: dict[str, float]) -> ConfidenceLevel:
 def _priority_class(
     *,
     total: float,
-    coverage: dict[str, float],
-    confidence: ConfidenceLevel,
-    service_fit: float,
-    winnability: float,
-    has_usable_contact: bool,
+    coverage_pct: float,
+    need_earned: float,
+    need_available: float,
+    has_strong_problem: bool,
     gates_passed: bool,
     any_conflict: bool,
-) -> PriorityClass:
-    """Dev Spec §10 priority class table. Review takes precedence."""
-    if any_conflict:
-        return "review"
+) -> tuple[PriorityClass, list[str]]:
+    """lb-score-1.1 priority class table per Tech Spec §8.2.9.
+
+    Returns (cls, missed_rules). `missed_rules` is empty for A; for B it lists
+    the A rules that weren't met so the UI can show "coverage under 60 percent"
+    etc. For R / failed gate we return the gate reason.
+    """
+    # R = any gate fails. No score.
     if not gates_passed:
-        return "D"
+        return "R", ["gate_failed"]
+    if any_conflict:
+        return "R", ["conflicting_evidence"]
 
-    need_cov = coverage.get("need", 0.0)
-    ability_cov = coverage.get("ability", 0.0)
-    reach_cov = coverage.get("reach", 0.0)
+    need_floor = 20.0 if need_available >= 40.0 else need_available * 0.5
 
-    # Thresholds relaxed from Dev Spec defaults (70/55/40) to better match the
-    # signal density our current detector suite produces. When we add more
-    # trend / review / permit detectors, these can creep back up.
-    if (
-        total >= 55
-        and need_cov >= 0.5
-        and ability_cov >= 0.5
-        and confidence in ("medium", "high")
-        and service_fit >= 60
-        and winnability >= 40
-        and has_usable_contact
-    ):
-        return "A"
+    a_rules = {
+        "score_ge_70": total >= 70.0,
+        "coverage_ge_60": coverage_pct >= 0.60,
+        "need_ge_floor": need_earned >= need_floor,
+        "has_strong_problem": has_strong_problem,
+    }
+    missed = [k for k, v in a_rules.items() if not v]
 
-    if 40 <= total < 55:
-        return "B"
-
-    if 25 <= total < 40:
-        return "C"
-
-    return "D"
+    if not missed:
+        return "A", []
+    # B = 50..69.9 OR A-level score that misses any A rule.
+    if total >= 50.0:
+        return "B", missed
+    if total >= 25.0:
+        return "C", missed
+    return "C", missed  # §8.2.9: no 'D' in lb-score-1.1; low score stays C
 
 
 def _gap_types(facts: Facts) -> set[GapType]:
@@ -309,11 +316,11 @@ def score(facts: Facts, pack: PackSpec, *, campaign_id=None) -> ScoreResult:
             gap_types=_gap_types(facts),
         )
 
-    # 2. Part scores
-    need_pts, need_cov, need_rs = _part_score(pack.need, facts, pack.weights.need)
-    ability_pts, ability_cov, ability_rs = _part_score(pack.ability, facts, pack.weights.ability)
-    timing_pts, timing_cov, timing_rs = _part_score(pack.timing, facts, pack.weights.timing)
-    reach_pts, reach_cov, reach_rs = _part_score(pack.reach, facts, pack.weights.reach)
+    # 2. Part scores — lb-score-1.1 returns (earned, available, coverage, reasons)
+    need_pts, need_avail, need_cov, need_rs = _part_score(pack.need, facts, pack.weights.need)
+    ability_pts, ability_avail, ability_cov, ability_rs = _part_score(pack.ability, facts, pack.weights.ability)
+    timing_pts, timing_avail, timing_cov, timing_rs = _part_score(pack.timing, facts, pack.weights.timing)
+    reach_pts, reach_avail, reach_cov, reach_rs = _part_score(pack.reach, facts, pack.weights.reach)
 
     # Assign the correct part name on each Reason
     for r in need_rs:
@@ -337,27 +344,35 @@ def score(facts: Facts, pack: PackSpec, *, campaign_id=None) -> ScoreResult:
         "reach": reach_cov,
     }
 
-    # 3. Confidence
-    confidence = _confidence(coverage)
-    mult = _CONF_MULT[confidence]
+    # 3. lb-score-1.1: score = earned / available * 100 (not coverage-penalised)
+    earned = need_pts + ability_pts + timing_pts + reach_pts
+    available = need_avail + ability_avail + timing_avail + reach_avail
+    total = round(100.0 * earned / available, 1) if available > 0 else 0.0
+    coverage_pct = available / 100.0  # 100 = max part sum
 
-    raw_total = need_pts + ability_pts + timing_pts + reach_pts
-    total = round(raw_total * mult, 1)
+    # Confidence retained for display only (not used in score itself per §8.2.9)
+    confidence = _confidence(coverage)
 
     # Open conflict detection — any Resolved with state 'conflicting'
     any_conflict = any(r.state == "conflicting" for r in facts.resolved.values())
 
-    # 4. Priority class
-    cls = _priority_class(
+    # §8.2.4: "strong problem" = at least one reason with value ≥ 0.8 in Need part
+    has_strong_problem = any(r.value >= 0.8 for r in need_rs)
+
+    # 4. Priority class (lb-score-1.1)
+    cls, missed_rules = _priority_class(
         total=total,
-        coverage=coverage,
-        confidence=confidence,
-        service_fit=facts.service_fit,
-        winnability=facts.winnability,
-        has_usable_contact=facts.has_usable_contact,
+        coverage_pct=coverage_pct,
+        need_earned=need_pts,
+        need_available=need_avail,
+        has_strong_problem=has_strong_problem,
         gates_passed=gates_passed,
         any_conflict=any_conflict,
     )
+    # §8.2.9: Timing never makes class A on its own
+    if cls == "A" and need_pts < 15.0 and (timing_pts / max(1.0, earned)) > 0.3:
+        cls = "B"
+        missed_rules = ["timing_dominated"]
 
     reasons = sorted(
         [*need_rs, *ability_rs, *timing_rs, *reach_rs],

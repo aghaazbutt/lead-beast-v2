@@ -25,8 +25,9 @@ ConfidenceLevel = Literal["high", "medium", "low"]
 # §9 gap types — Section 15.6 labels
 GapType = Literal["invisible", "weak_site", "unranked", "marketing_inactive"]
 
-# §10 priority classes — Review takes precedence over A/B/C
-PriorityClass = Literal["A", "B", "C", "D", "review"]
+# lb-score-1.1 priority classes per Tech Spec §8.2.9.
+# R = any gate failed, no score. D and 'review' kept for legacy rows.
+PriorityClass = Literal["A", "B", "C", "D", "R", "review"]
 
 # Business lifecycle status (also shown on Business 360 per §9)
 LeadStatus = Literal["ready", "needs_review", "suppressed"]
