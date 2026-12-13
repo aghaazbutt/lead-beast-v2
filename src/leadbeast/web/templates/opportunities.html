@@ -18,23 +18,27 @@
   </div>
 </div>
 
-<!-- Stat cards (mockup: 4-5 tall numbers) -->
+<!-- Stat cards per v1.4 §7.1 (5 cards) -->
 <div class="stat-row">
   <div class="stat-card">
-    <label>Businesses discovered</label>
-    <span class="stat-value" id="sse-biz">{{ stats.businesses }}</span>
+    <label>Found</label>
+    <span class="stat-value" id="sse-biz">{{ stats.found or stats.businesses }}</span>
   </div>
   <div class="stat-card">
-    <label>Scored</label>
-    <span class="stat-value" id="sse-scored">{{ stats.scored }}</span>
-  </div>
-  <div class="stat-card">
-    <label>Waiting to process</label>
-    <span class="stat-value" style="color:var(--warning);">{{ unprocessed or 0 }}</span>
+    <label>Passed the active & busy check</label>
+    <span class="stat-value">{{ stats.passed_vitality or 0 }}</span>
   </div>
   <div class="stat-card">
     <label>Class A + B</label>
     <span class="stat-value" id="sse-ab">{{ stats.class_a_b }}</span>
+  </div>
+  <div class="stat-card">
+    <label>Ready for your OK</label>
+    <span class="stat-value" style="color:var(--primary);">{{ stats.ready_for_ok or 0 }}</span>
+  </div>
+  <div class="stat-card">
+    <label>New customers</label>
+    <span class="stat-value">{{ stats.new_customers or 0 }}</span>
   </div>
 </div>
 
@@ -100,17 +104,18 @@
 <div class="card" style="padding:1rem 1.25rem;">
   <div class="flex flex-between flex-center gap-md" style="flex-wrap:wrap;">
     <div class="chip-row">
-      {% set base_q = '?' ~ ('campaign=' ~ active_campaign_id if active_campaign_id else '') %}
-      <a class="chip {% if not active_cls %}active{% endif %}"
-         href="/opportunities{{ base_q }}">All</a>
+      <a class="chip {% if not active_cls and not only_hidden %}active{% endif %}"
+         href="/opportunities{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}">All</a>
       <a class="chip {% if active_cls == 'A' %}active{% endif %}"
          href="/opportunities?cls=A{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class A</a>
       <a class="chip {% if active_cls == 'B' %}active{% endif %}"
          href="/opportunities?cls=B{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class B</a>
       <a class="chip {% if active_cls == 'C' %}active{% endif %}"
          href="/opportunities?cls=C{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class C</a>
-      <a class="chip {% if active_cls == 'review' %}active{% endif %}"
-         href="/opportunities?cls=review{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Review</a>
+      <a class="chip {% if active_cls == 'R' %}active{% endif %}"
+         href="/opportunities?cls=R{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class R</a>
+      <a class="chip {% if only_hidden %}active{% endif %}"
+         href="/opportunities?view=hidden">Hidden ({{ stats.hidden_count or 0 }})</a>
     </div>
     <form method="get" action="/opportunities" class="flex gap-sm" style="align-items:center;">
       <select name="campaign" style="padding:0.4rem 0.7rem; min-width:200px;">
@@ -167,18 +172,27 @@
           {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
         </td>
         <td style="padding-right:1.25rem;">
-          {% if r.phone %}
-            {% if r.cls in ['A', 'B', 'review'] %}
-              <a class="btn" href="/dialer#biz-{{ r.business_id }}" title="Open in dialer board"
-                 style="padding:4px 10px; font-size:0.78rem;">📞 Call</a>
+          <div class="flex gap-sm" style="flex-wrap:wrap; align-items:center;">
+            <a class="btn secondary" href="/business/{{ r.business_id }}"
+               style="padding:4px 10px; font-size:0.78rem;">Open</a>
+            {% if only_hidden %}
+              <form method="post" action="/opportunities/{{ r.business_id }}/restore" style="display:inline;">
+                <button class="btn" type="submit" style="padding:4px 10px; font-size:0.78rem;">Restore</button>
+              </form>
             {% else %}
-              <a class="btn secondary" href="/dialer?include_lower=on#biz-{{ r.business_id }}"
-                 title="Open in dialer (long tail mode)"
-                 style="padding:4px 10px; font-size:0.78rem;">📞 Call</a>
+              <details style="position:relative;">
+                <summary style="cursor:pointer; font-size:0.78rem; color:var(--text-muted);">Hide…</summary>
+                <div style="position:absolute; right:0; top:1.5rem; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); box-shadow:var(--shadow-md); padding:0.5rem; min-width:170px; z-index:100;">
+                  {% for reason, label in [('not_a_fit','Not a fit'),('already_client','Already a client'),('duplicate','Duplicate')] %}
+                  <form method="post" action="/opportunities/{{ r.business_id }}/hide" style="margin:0;">
+                    <input type="hidden" name="reason" value="{{ reason }}">
+                    <button class="btn secondary" type="submit" style="width:100%; padding:4px 8px; font-size:0.78rem; margin-bottom:2px; text-align:left;">{{ label }}</button>
+                  </form>
+                  {% endfor %}
+                </div>
+              </details>
             {% endif %}
-          {% else %}
-            <span class="muted" style="font-size:0.78rem;">—</span>
-          {% endif %}
+          </div>
         </td>
       </tr>
       {% endfor %}

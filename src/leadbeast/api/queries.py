@@ -16,8 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from leadbeast.core.models import (
     Audit,
     Business,
+    CustomerRecord,
     EvidenceEventModel,
     GateResultModel,
+    Handoff,
+    OpportunityHide,
     ScoreSnapshot,
 )
 
@@ -43,10 +46,14 @@ async def opportunity_rows(
     cls_filter: str | None = None,
     gap_filter: str | None = None,
     sort: str = "score_desc",
+    include_hidden: bool = False,
+    only_hidden: bool = False,
 ) -> list[OpportunityRow]:
     """Latest score_snapshot per business, sorted + paginated.
 
     sort: score_desc | score_asc | name_asc | name_desc | cls_asc | cls_desc
+    include_hidden = True → show hidden alongside active
+    only_hidden     = True → show ONLY currently-hidden rows (for the Hidden tab)
     """
     subq = (
         select(
@@ -78,6 +85,22 @@ async def opportunity_rows(
     if cls_filter:
         stmt = stmt.where(ScoreSnapshot.cls == cls_filter)
 
+    # Hidden filter: by default, exclude businesses with an active hide row.
+    hidden_business_ids: set[UUID] = set()
+    if not include_hidden or only_hidden:
+        _hides = (await session.execute(
+            select(OpportunityHide.business_id)
+            .where(OpportunityHide.restored_at.is_(None))
+        )).scalars().all()
+        hidden_business_ids = set(_hides)
+    if only_hidden:
+        if hidden_business_ids:
+            stmt = stmt.where(Business.id.in_(hidden_business_ids))
+        else:
+            return []  # nothing hidden
+    elif not include_hidden and hidden_business_ids:
+        stmt = stmt.where(Business.id.notin_(hidden_business_ids))
+
     rows: list[OpportunityRow] = []
     for snap, biz in (await session.execute(stmt)).all():
         gap_summary = ", ".join(snap.gap_types or []) or "—"
@@ -103,7 +126,11 @@ async def opportunity_stats(
     session: AsyncSession, *,
     campaign_id: UUID | None = None,
 ) -> dict[str, int]:
-    """Headline numbers — optionally scoped to one campaign."""
+    """Headline numbers — optionally scoped to one campaign.
+
+    v1.4 §7.1: Found, Passed active-&-busy, Class A+B, Ready for OK, New customers.
+    Keeps older keys (businesses, scored, class_a_b) for template back-compat.
+    """
     if campaign_id is None:
         total_biz = (await session.execute(select(func.count()).select_from(Business))).scalar() or 0
         scored = (await session.execute(
@@ -130,12 +157,41 @@ async def opportunity_stats(
             select(ScoreSnapshot.cls).where(ScoreSnapshot.campaign_id == campaign_id)
         )).scalars().all()
 
+    # v1.4 §7.1 extra counts
+    passed_vitality = (await session.execute(
+        select(func.count(func.distinct(GateResultModel.snapshot_id)))
+        .where(GateResultModel.gate == "vitality")
+        .where(GateResultModel.passed.is_(True))
+    )).scalar() or 0
+
+    ready_for_ok = (await session.execute(
+        select(func.count()).select_from(Handoff)
+        .where(Handoff.status == "queued")
+    )).scalar() or 0
+
+    new_customers = (await session.execute(
+        select(func.count()).select_from(CustomerRecord)
+        .where(CustomerRecord.status == "new_customer")
+    )).scalar() or 0
+
+    hidden_count = (await session.execute(
+        select(func.count()).select_from(OpportunityHide)
+        .where(OpportunityHide.restored_at.is_(None))
+    )).scalar() or 0
+
     classA = sum(1 for c in top if c == "A")
     classB = sum(1 for c in top if c == "B")
     return {
+        # v1.4 §7.1 primary labels
+        "found": total_biz,
+        "passed_vitality": int(passed_vitality),
+        "class_a_b": classA + classB,
+        "ready_for_ok": int(ready_for_ok),
+        "new_customers": int(new_customers),
+        "hidden_count": int(hidden_count),
+        # Back-compat keys for the old template code paths
         "businesses": total_biz,
         "scored": scored,
-        "class_a_b": classA + classB,
     }
 
 

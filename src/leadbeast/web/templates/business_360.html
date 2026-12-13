@@ -300,17 +300,20 @@
     </p>
     <form method="post" action="/drafts/{{ draft.id }}/decision">
       <label class="field">Draft opener, edit before sending</label>
-      <textarea name="edited_body" rows="9" style="font-size:0.82rem; font-family:inherit;">{{ draft.body }}</textarea>
+      <textarea name="edited_body" rows="8" style="font-size:0.82rem; font-family:inherit;">{{ draft.body }}</textarea>
       <div class="flex gap-sm mt-sm" style="justify-content:space-between;">
-        <button class="btn" type="submit" name="decision" value="approve">Approve and queue</button>
-        <button class="btn secondary" type="submit" name="decision" value="edit">Edit</button>
+        <button class="btn secondary" type="submit" name="decision" value="edit">💾 Save edit</button>
+        <button class="btn secondary" type="submit" name="decision" value="reject">Skip</button>
       </div>
-      <div class="flex gap-sm mt-sm" style="justify-content:center;">
-        <button class="btn secondary" type="submit" name="decision" value="reject" style="width:100%;">Skip</button>
-      </div>
-      <p class="muted mt-sm" style="font-size:0.72rem; text-align:center;">
-        Status: <strong>{{ draft.status }}</strong>
-        {% if draft.cited_evidence_ids %} · cites {{ draft.cited_evidence_ids|length }} signal{% if draft.cited_evidence_ids|length != 1 %}s{% endif %}{% endif %}
+    </form>
+    <!-- v1.4 §7.2: single hand-off approval. Checks DNC + pushes to EspoCRM. -->
+    <form method="post" action="/business/{{ business_id }}/handoff" class="mt-sm">
+      <button class="btn" type="submit" style="width:100%; padding:0.75rem; font-size:0.95rem;">
+        ✓ Approve hand-off (OK)
+      </button>
+      <p class="muted mt-sm" style="font-size:0.72rem; text-align:center; margin-bottom:0;">
+        One-click: checks do-not-contact, pushes to EspoCRM, falls back to CSV export file.
+        After this, the lead appears on the Dialer Board.
       </p>
     </form>
   {% else %}
@@ -321,6 +324,22 @@
   {% endif %}
   <div class="mt-sm" style="text-align:center;">
     <a href="/business/{{ business_id }}/report" target="_blank" style="font-size:0.82rem;">Preview the visibility report →</a>
+  </div>
+</div>
+
+<!-- v1.4 §7.2: Reply labels -->
+<div class="card">
+  <h3 class="mt-0">Record a reply</h3>
+  <p class="muted" style="font-size:0.78rem; margin-top:0;">
+    When the owner responds, tag the reply here. <em>Please remove me</em> adds the business to do-not-contact immediately.
+  </p>
+  <div class="flex gap-sm" style="flex-wrap:wrap;">
+    {% for value, label, pill in [('interested','Interested','ok'),('not_now','Not now','warn'),('wrong_person','Wrong person','neutral'),('unsubscribe','Please remove me','alert')] %}
+    <form method="post" action="/business/{{ business_id }}/reply" style="display:inline;">
+      <input type="hidden" name="label" value="{{ value }}">
+      <button class="btn secondary" type="submit" style="padding:4px 10px; font-size:0.78rem;">{{ label }}</button>
+    </form>
+    {% endfor %}
   </div>
 </div>
 

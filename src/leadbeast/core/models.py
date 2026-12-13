@@ -448,6 +448,44 @@ class CostLedger(Base):
     at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
 
 
+class OpportunityHide(Base):
+    """Hide a lead from the Opportunities list (Dev Spec v1.4 §7.1)."""
+    __tablename__ = "opportunity_hide"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_id)
+    business_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("business.id"), index=True)
+    reason: Mapped[str] = mapped_column(String(30))  # not_a_fit | already_client | duplicate
+    by_user: Mapped[str] = mapped_column(String(100), default="web_user")
+    hidden_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
+    restored_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+
+    __table_args__ = (CheckConstraint("reason IN ('not_a_fit','already_client','duplicate')"),)
+
+
+class ReplyEvent(Base):
+    """A reply recorded by the operator on a Business 360 lead (v1.4 §7.2 + §8.4.11)."""
+    __tablename__ = "reply_event"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_id)
+    business_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("business.id"), index=True)
+    label: Mapped[str] = mapped_column(String(30))  # interested | not_now | wrong_person | unsubscribe
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
+
+
+class Handoff(Base):
+    """A hand-off to EspoCRM (or export file fallback) per v1.4 §4 handoffs table."""
+    __tablename__ = "handoff"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_id)
+    business_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("business.id"), index=True)
+    target: Mapped[str] = mapped_column(String(20))  # espocrm | file
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued | sent | failed
+    external_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), default=now)
+
+
 class Suppression(Base):
     __tablename__ = "suppression"
 

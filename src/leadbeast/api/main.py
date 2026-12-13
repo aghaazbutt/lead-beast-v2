@@ -153,12 +153,16 @@ async def opportunities(
     page = max(1, int(page))
     per_page = min(200, max(10, int(per_page)))
     offset = (page - 1) * per_page
+    # v1.4 §7.1 — Hidden tab
+    view = request.query_params.get("view", "")
+    only_hidden = (view == "hidden")
     try:
         async with session_scope() as s:
             rows = await opportunity_rows(
                 s, limit=per_page, offset=offset,
                 campaign_id=campaign_uuid,
                 cls_filter=cls, gap_filter=gap, sort=sort,
+                only_hidden=only_hidden,
             )
             stats = await opportunity_stats(s, campaign_id=campaign_uuid)
             unprocessed = await unprocessed_count(s)
@@ -188,6 +192,8 @@ async def opportunities(
             "active_cls": cls or "",
             "active_gap": gap or "",
             "active_sort": sort,
+            "active_view": view,
+            "only_hidden": only_hidden,
             "page": page,
             "per_page": per_page,
             "has_next_page": len(rows) == per_page,
@@ -1527,6 +1533,165 @@ async def watch_create(
         logger.warning("watch_create.error", error=str(e))
     from fastapi.responses import RedirectResponse
     return RedirectResponse("/alerts", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/opportunities/{business_id}/hide", response_class=HTMLResponse)
+async def opportunity_hide(
+    request: Request, business_id: str,
+    reason: str = Form(...),
+) -> HTMLResponse:
+    """v1.4 §7.1 — hide a lead from Opportunities with a reason."""
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import OpportunityHide as _OH
+    if reason not in ("not_a_fit", "already_client", "duplicate"):
+        return HTMLResponse("bad reason", status_code=400)
+    try:
+        async with session_scope() as s:
+            s.add(_OH(id=new_id(), business_id=UUID(business_id), reason=reason))
+    except Exception as e:
+        logger.warning("hide.error", error=str(e))
+    return RedirectResponse(request.headers.get("referer") or "/opportunities", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/opportunities/{business_id}/restore", response_class=HTMLResponse)
+async def opportunity_restore(request: Request, business_id: str) -> HTMLResponse:
+    """v1.4 §7.1 — restore a previously hidden lead."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import update as _update
+    from leadbeast.core.models import OpportunityHide as _OH
+    try:
+        async with session_scope() as s:
+            await s.execute(
+                _update(_OH).where(
+                    _OH.business_id == UUID(business_id),
+                    _OH.restored_at.is_(None),
+                ).values(restored_at=now())
+            )
+    except Exception as e:
+        logger.warning("restore.error", error=str(e))
+    return RedirectResponse(request.headers.get("referer") or "/opportunities?view=hidden", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/business/{business_id}/handoff", response_class=HTMLResponse)
+async def business_handoff(
+    request: Request, business_id: str,
+) -> HTMLResponse:
+    """v1.4 §7.2 — single hand-off approval. Checks DNC, pushes to EspoCRM
+    with the CSV export file as backup."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select as _select
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import (
+        Business as _Business, Handoff as _Handoff, OutreachDraftModel,
+        Suppression as _Supp,
+    )
+    bid = UUID(business_id)
+    status = "queued"
+    error: str | None = None
+    try:
+        async with session_scope() as s:
+            biz = await s.get(_Business, bid)
+            if biz is None:
+                return HTMLResponse("business not found", status_code=404)
+
+            # Do-not-contact check (phone / email / domain)
+            candidates: list[tuple[str, str]] = []
+            if biz.phone_e164:
+                candidates.append(("phone", biz.phone_e164))
+            if biz.domain:
+                candidates.append(("domain", biz.domain))
+            if candidates:
+                dnc_hit = (await s.execute(
+                    _select(_Supp).where(_Supp.kind.in_([k for k, _ in candidates]))
+                )).scalars().first()
+                if dnc_hit:
+                    status = "failed"
+                    error = f"do-not-contact match: {dnc_hit.kind}"
+
+            if status != "failed":
+                # Push to EspoCRM if API key is set, else fall back to export file.
+                settings = get_settings()
+                espo_key = settings.espocrm_api_key.get_secret_value() if hasattr(settings, "espocrm_api_key") else ""
+                draft = (await s.execute(
+                    _select(OutreachDraftModel).where(OutreachDraftModel.business_id == bid)
+                    .order_by(OutreachDraftModel.created_at.desc()).limit(1)
+                )).scalar_one_or_none()
+                crm_id = None
+                if espo_key:
+                    try:
+                        from leadbeast.crm.espo import EspoCrmAdapter
+                        from leadbeast.domain.business import Business as _BizDom
+                        biz_dom = _BizDom(
+                            id=biz.id, canonical_name=biz.canonical_name,
+                            phone_e164=biz.phone_e164, domain=biz.domain,
+                            address=biz.address, trade=biz.trade,
+                            size_band=biz.size_band or "unknown",
+                            operating_style=biz.operating_style or "unknown",
+                            status=biz.status,
+                        )
+                        crm_id = await EspoCrmAdapter().push_approved_draft(
+                            business=biz_dom,
+                            draft_body=draft.body if draft else "",
+                            draft_subject=draft.subject if draft else None,
+                            contact=None, score=0.0, cls="?",
+                        )
+                        status = "sent" if crm_id else "failed"
+                        if not crm_id:
+                            error = "EspoCRM returned no id"
+                    except Exception as e:
+                        status = "failed"; error = str(e)
+                else:
+                    status = "queued"  # export file backup
+                # Mark draft approved either way
+                if draft is not None:
+                    draft.status = "approved"
+                s.add(_Handoff(
+                    id=new_id(), business_id=bid,
+                    target="espocrm" if crm_id else "file",
+                    status=status, external_id=crm_id, error=error,
+                ))
+    except Exception as e:
+        logger.warning("handoff.error", error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/business/{business_id}/reply", response_class=HTMLResponse)
+async def business_reply(
+    request: Request, business_id: str,
+    label: str = Form(...),
+    note: str = Form(""),
+) -> HTMLResponse:
+    """v1.4 §7.2 — record a reply label. 'unsubscribe' adds DNC immediately."""
+    from fastapi.responses import RedirectResponse
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import (
+        Business as _Business, ReplyEvent as _RE, Suppression as _Supp,
+    )
+    bid = UUID(business_id)
+    allowed = {"interested", "not_now", "wrong_person", "unsubscribe"}
+    if label not in allowed:
+        return HTMLResponse("bad label", status_code=400)
+    try:
+        async with session_scope() as s:
+            s.add(_RE(id=new_id(), business_id=bid, label=label, note=note or None))
+            if label == "unsubscribe":
+                biz = await s.get(_Business, bid)
+                if biz:
+                    # Suppress any identifiers we have
+                    import hashlib as _h
+                    for kind, val in (("phone", biz.phone_e164),
+                                      ("domain", biz.domain)):
+                        if val:
+                            s.add(_Supp(
+                                id=new_id(), kind=kind,
+                                value_hash=_h.sha256(val.encode()).hexdigest(),
+                                reason="unsubscribe_by_owner",
+                                source="reply",
+                            ))
+    except Exception as e:
+        logger.warning("reply.error", error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 
 @app.post("/alerts/{alert_id}/feedback", response_class=JSONResponse)
