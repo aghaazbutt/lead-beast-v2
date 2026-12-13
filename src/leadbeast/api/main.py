@@ -142,7 +142,7 @@ async def opportunities(
     from sqlalchemy import select as _select
     from leadbeast.api.campaigns import unprocessed_count
     from leadbeast.api.queries import opportunity_count
-    from leadbeast.core.models import Campaign as _Campaign
+    from leadbeast.core.models import Campaign as _Campaign, ScoreSnapshot
     campaign_uuid: UUID | None = None
     if campaign:
         try:
