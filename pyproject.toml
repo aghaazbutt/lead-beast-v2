@@ -46,6 +46,7 @@ dependencies = [
     # UUIDv7
     "uuid-utils>=0.9",
     "playwright>=1.66.0",
+    "duckdb>=2.0.1",
 ]
 
 [project.scripts]

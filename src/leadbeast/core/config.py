@@ -67,6 +67,17 @@ class Settings(BaseSettings):
         default=3, description="Rounded Nearby Search cost in cents (~$0.032/call)"
     )
 
+    # Overture Maps (primary discovery source per spec v1.4 §3)
+    # Free bulk Parquet on S3 — queried in place by DuckDB, no download.
+    overture_release: str = Field(
+        default="2026-10-21.0",
+        description="Overture Maps release (YYYY-MM-DD.N) used by OvertureSource.",
+    )
+    overture_s3_prefix: str = Field(
+        default="",
+        description="Override for Overture places S3 glob. Empty = compose from release.",
+    )
+
     # Panic Alerts / notifications
     ntfy_url: str = Field(default="http://ntfy:80")
     ntfy_topic: str = Field(default="leadbeast-alerts")

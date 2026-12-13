@@ -90,7 +90,7 @@ class PipelineStats:
 
 
 # ---------------------------------------------------------- Stage 1: collect
-async def collect_from_overpass(
+async def collect_discovery(
     session: AsyncSession,
     *,
     campaign_id: UUID,
@@ -99,32 +99,59 @@ async def collect_from_overpass(
     radius_km: float = 5.0,
     limit: int = 50,
     categories: list[str] | None = None,
+    trade: str | None = None,
 ) -> int:
-    """Query Overpass + persist SourceRecord rows. Returns count written."""
-    source = OverpassSource()
+    """Discover businesses per spec v1.4 §3: Overture primary → OSM secondary
+    → Google Places paid-off backup. Returns total persisted SourceRecord count.
+    """
     written = 0
-    try:
-        gen = source.fetch(
-            SourceQuery(lat=lat, lng=lng, radius_km=radius_km, limit=limit, categories=categories or [])
-        )
-    except Exception as e:
-        logger.warning("collect.fetch_setup_failed", error=str(e))
-        return 0
 
-    async for rec in _safe_iter(gen):
-        # Concurrent jobs may race on the same OSM node id — let the DB
-        # resolve it rather than crashing the batch.
+    async def _persist(rec: SourceRecord) -> int:
         stmt = pg_insert(SourceRecord).values(
-            id=rec.id,
-            source=rec.source,
-            external_id=rec.external_id,
-            fetched_at=rec.fetched_at,
-            payload=rec.payload,
+            id=rec.id, source=rec.source, external_id=rec.external_id,
+            fetched_at=rec.fetched_at, payload=rec.payload,
             campaign_id=campaign_id,
         ).on_conflict_do_nothing(index_elements=["source", "external_id"])
         result = await session.execute(stmt)
-        if result.rowcount:
-            written += 1
+        return result.rowcount or 0
+
+    # Primary: Overture Maps (free bulk Parquet on S3 via DuckDB)
+    from leadbeast.sources.overture import OvertureSource
+    overture = OvertureSource()
+    if overture.enabled():
+        try:
+            o_gen = overture.fetch(
+                SourceQuery(lat=lat, lng=lng, radius_km=radius_km,
+                            limit=limit, trade=trade, categories=categories or [])
+            )
+            o_written = 0
+            async for rec in _safe_iter(o_gen):
+                o_written += await _persist(rec)
+            written += o_written
+            logger.info("overture.done", written=o_written, campaign=str(campaign_id))
+        except Exception as e:
+            logger.warning("overture.failed", error=str(e))
+
+    # Secondary: Overpass / OSM
+    source = OverpassSource()
+    try:
+        gen = source.fetch(
+            SourceQuery(lat=lat, lng=lng, radius_km=radius_km,
+                        limit=limit, categories=categories or [])
+        )
+    except Exception as e:
+        logger.warning("collect.fetch_setup_failed", error=str(e))
+        gen = None
+
+    if gen is not None:
+        osm_written = 0
+        async for rec in _safe_iter(gen):
+            # Concurrent jobs may race on the same OSM node id — let the DB
+            # resolve it rather than crashing the batch.
+            osm_written += await _persist(rec)
+        written += osm_written
+        logger.info("overpass.done", written=osm_written, campaign=str(campaign_id))
+
     logger.info("collect.done", written=written, campaign=str(campaign_id))
 
     # ---- Hybrid fallback: top up with Google Places if Overpass thin ----
@@ -180,6 +207,11 @@ async def collect_from_overpass(
                 logger.warning("google_places.topup_failed", error=str(e))
 
     return written
+
+
+# Backwards-compat: the function used to be called collect_from_overpass
+# before Overture was added as the primary source.
+collect_from_overpass = collect_discovery
 
 
 # ---------------------------------------------------------- Stage 2: resolve
@@ -537,9 +569,13 @@ async def discover_only(
     """Stage 1 only: collect + resolve identities. Also creates manual-source
     research tasks per new business (Yelp, Yellow Pages, BBB, LinkedIn, Facebook).
     """
-    source_records = await collect_from_overpass(
+    # Infer trade for Overture category filtering from the first category filter.
+    trade_hint: str | None = None
+    if categories:
+        trade_hint = categories[0].split("=")[-1] if "=" in categories[0] else categories[0]
+    source_records = await collect_discovery(
         session, campaign_id=campaign_id, lat=lat, lng=lng,
-        radius_km=radius_km, limit=limit, categories=categories,
+        radius_km=radius_km, limit=limit, categories=categories, trade=trade_hint,
     )
     new_biz, merged = await resolve_identities(session)
     unscored = (
