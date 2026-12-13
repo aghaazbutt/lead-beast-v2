@@ -107,13 +107,20 @@ async def collect_discovery(
     written = 0
 
     async def _persist(rec: SourceRecord) -> int:
-        stmt = pg_insert(SourceRecord).values(
-            id=rec.id, source=rec.source, external_id=rec.external_id,
-            fetched_at=rec.fetched_at, payload=rec.payload,
-            campaign_id=campaign_id,
-        ).on_conflict_do_nothing(index_elements=["source", "external_id"])
-        result = await session.execute(stmt)
-        return result.rowcount or 0
+        # ON CONFLICT DO NOTHING returns -1 rowcount with the async psycopg
+        # driver (SQLAlchemy quirk), so use RETURNING to know if we inserted.
+        stmt = (
+            pg_insert(SourceRecord)
+            .values(
+                id=rec.id, source=rec.source, external_id=rec.external_id,
+                fetched_at=rec.fetched_at, payload=rec.payload,
+                campaign_id=campaign_id,
+            )
+            .on_conflict_do_nothing(index_elements=["source", "external_id"])
+            .returning(SourceRecord.id)
+        )
+        r = await session.execute(stmt)
+        return 1 if r.first() is not None else 0
 
     # Primary: Overture Maps (free bulk Parquet on S3 via DuckDB)
     from leadbeast.sources.overture import OvertureSource
@@ -189,13 +196,18 @@ async def collect_discovery(
                 # duplicate silently loses rather than aborting the whole job.
                 google_written = 0
                 for rec in records:
-                    stmt = pg_insert(SourceRecord).values(
-                        id=rec.id, source=rec.source, external_id=rec.external_id,
-                        fetched_at=rec.fetched_at, payload=rec.payload,
-                        campaign_id=campaign_id,
-                    ).on_conflict_do_nothing(index_elements=["source", "external_id"])
-                    result = await session.execute(stmt)
-                    if result.rowcount:
+                    stmt = (
+                        pg_insert(SourceRecord)
+                        .values(
+                            id=rec.id, source=rec.source, external_id=rec.external_id,
+                            fetched_at=rec.fetched_at, payload=rec.payload,
+                            campaign_id=campaign_id,
+                        )
+                        .on_conflict_do_nothing(index_elements=["source", "external_id"])
+                        .returning(SourceRecord.id)
+                    )
+                    r = await session.execute(stmt)
+                    if r.first() is not None:
                         google_written += 1
                 written += google_written
                 # Commit the actual spend only if we hit the Google API (cache hit = 0 spend)
