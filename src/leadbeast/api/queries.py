@@ -183,42 +183,62 @@ async def pending_discovered_rows(
     campaign_id: UUID | None = None,
     limit: int = 50,
 ) -> list[PendingRow]:
-    """Businesses discovered under this campaign that don't yet have a score.
+    """Businesses discovered but not yet scored.
 
-    Shown under the scored table so the operator sees the newly-pulled list
-    immediately — scoring can take a few minutes per business and leaving the
-    page blank until then felt broken ("where's my data?"). Joined via
-    SourceRecord.campaign_id, same lineage /process-all uses.
+    Primary path: join via SourceRecord.campaign_id (set by every post-M3
+    discovery call, same lineage /process-all uses). Fallback when a
+    campaign is selected but has zero SourceRecord lineage (older rows,
+    manual imports, or campaigns created before the campaign_id column
+    existed): show every globally-unscored business so the operator still
+    sees the queue instead of staring at a blank page.
     """
-    sub_scored = (
-        select(ScoreSnapshot.business_id)
-        .where(ScoreSnapshot.campaign_id == campaign_id) if campaign_id is not None
-        else select(ScoreSnapshot.business_id)
-    ).subquery()
-    stmt = (
-        select(Business, SourceRecord.source)
-        .join(SourceRecord, SourceRecord.business_id == Business.id)
-        .where(Business.id.notin_(select(sub_scored.c.business_id)))
-        .order_by(Business.canonical_name.asc())
-        .limit(min(200, max(1, limit)))
-    )
+    async def _pending(scope_to_campaign: bool) -> list[PendingRow]:
+        sub_scored = (
+            select(ScoreSnapshot.business_id)
+            .where(ScoreSnapshot.campaign_id == campaign_id) if campaign_id is not None
+            else select(ScoreSnapshot.business_id)
+        ).subquery()
+        if scope_to_campaign:
+            stmt = (
+                select(Business, SourceRecord.source)
+                .join(SourceRecord, SourceRecord.business_id == Business.id)
+                .where(SourceRecord.campaign_id == campaign_id)
+                .where(Business.id.notin_(select(sub_scored.c.business_id)))
+                .order_by(Business.canonical_name.asc())
+                .limit(min(200, max(1, limit)))
+            )
+        else:
+            stmt = (
+                select(Business, Business.trade.label("source"))  # source placeholder
+                .outerjoin(ScoreSnapshot, ScoreSnapshot.business_id == Business.id)
+                .where(ScoreSnapshot.id.is_(None))
+                .order_by(Business.canonical_name.asc())
+                .limit(min(200, max(1, limit)))
+            )
+        seen: set[UUID] = set()
+        out: list[PendingRow] = []
+        for biz, source in (await session.execute(stmt)).all():
+            if biz.id in seen:
+                continue
+            seen.add(biz.id)
+            out.append(PendingRow(
+                business_id=biz.id,
+                name=biz.canonical_name,
+                trade=biz.trade,
+                phone=biz.phone_e164,
+                size_band=biz.size_band or "—",
+                source=(source if scope_to_campaign else "—") or "—",
+            ))
+        return out
+
     if campaign_id is not None:
-        stmt = stmt.where(SourceRecord.campaign_id == campaign_id)
-    seen: set[UUID] = set()
-    out: list[PendingRow] = []
-    for biz, source in (await session.execute(stmt)).all():
-        if biz.id in seen:
-            continue
-        seen.add(biz.id)
-        out.append(PendingRow(
-            business_id=biz.id,
-            name=biz.canonical_name,
-            trade=biz.trade,
-            phone=biz.phone_e164,
-            size_band=biz.size_band or "—",
-            source=source or "—",
-        ))
-    return out
+        rows = await _pending(scope_to_campaign=True)
+        if rows:
+            return rows
+        # No per-campaign lineage — show the global queue so the operator at
+        # least sees something they can process.
+        return await _pending(scope_to_campaign=False)
+    return await _pending(scope_to_campaign=False)
 
 
 async def opportunity_stats(

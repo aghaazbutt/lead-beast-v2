@@ -452,18 +452,30 @@ def pipeline_run(
 
 # ---- workers ---------------------------------------------------------------
 @app.command("worker")
-def worker(queues: str = "pipeline,alerts,default") -> None:
-    """Run the Procrastinate worker loop on the given queues."""
+def worker(
+    queues: str = "pipeline,alerts,default",
+    concurrency: int = 8,
+) -> None:
+    """Run the Procrastinate worker loop on the given queues.
+
+    Default concurrency is 8 — process_business is I/O-bound (HTTP calls to
+    Google, websites, Overture), so 8 parallel tasks drain a 79-business
+    backlog in ~5 min instead of ~3 hours at concurrency=1.
+    """
     import asyncio
 
     from leadbeast.jobs.app import procrastinate_app
 
     async def _run() -> None:
         async with procrastinate_app.open_async():
-            console.print(f"[green]worker started on queues: {queues}[/green]")
+            console.print(
+                f"[green]worker started on queues: {queues} "
+                f"(concurrency={concurrency})[/green]"
+            )
             await procrastinate_app.run_worker_async(
                 queues=[q.strip() for q in queues.split(",") if q.strip()],
                 wait=True,
+                concurrency=concurrency,
             )
 
     asyncio.run(_run())

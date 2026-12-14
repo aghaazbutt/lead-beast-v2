@@ -3,19 +3,25 @@
 {% block content %}
 
 <!-- Page header with action row (mockup: Opportunities title + subtitle + right action group) -->
-<div class="page-header flex flex-between flex-center" style="gap:1rem; flex-wrap:wrap; margin-bottom:1rem;">
-  <div>
-    <h1>Opportunities</h1>
-    <p class="subtitle">Ranked by chance of paying. Backed by score_snapshot.</p>
+<div class="page-header" style="margin-bottom:1rem;">
+  <div class="flex flex-between flex-center" style="gap:1rem; flex-wrap:wrap;">
+    <div>
+      <h1>Opportunities</h1>
+      <p class="subtitle">Ranked by chance of paying. Backed by score_snapshot.</p>
+    </div>
+    <div class="flex gap-sm" style="flex-wrap:nowrap;">
+      <a class="btn secondary" href="/opportunities.csv">⬇ Export (CSV)</a>
+      <a class="btn danger" href="/alerts">⚠ Panic button</a>
+      <a class="btn" href="/campaigns/new">+ New campaign</a>
+    </div>
   </div>
-  <div class="flex gap-sm" style="flex-wrap:wrap;">
-    {% if active_campaign_name %}
-    <span class="status-pill info" style="align-self:center;">Campaign: {{ active_campaign_name }}</span>
-    {% endif %}
-    <a class="btn secondary" href="/opportunities.csv">⬇ Export (CSV)</a>
-    <a class="btn danger" href="/alerts">⚠ Panic button</a>
-    <a class="btn" href="/campaigns/new">+ New campaign</a>
+  {% if active_campaign_name %}
+  <div style="margin-top:0.5rem;">
+    <span class="status-pill info" style="max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-block; vertical-align:middle;">
+      Campaign: {{ active_campaign_name }}
+    </span>
   </div>
+  {% endif %}
 </div>
 
 <!-- Stat cards per v1.4 §7.1 (5 cards) -->
@@ -43,11 +49,40 @@
 </div>
 
 <!-- Live bar + SSE handler -->
-<div id="sse-bar" style="display:inline-block; padding:0.4rem 0.9rem; border-radius:999px; background:var(--primary-soft); color:var(--primary); font-size:0.78rem; margin-bottom:1rem;">
-  <span id="sse-dot" style="display:inline-block; width:8px; height:8px; background:#0F6E4F; border-radius:999px; vertical-align:middle; margin-right:6px; animation:pulse 1.5s infinite;"></span>
-  <span id="sse-msg">Connecting live updates…</span>
-  <a href="#" onclick="window.location.reload(); return false;" style="margin-left:0.75rem; font-size:0.78rem;">Reload table</a>
+<div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem;">
+  <div id="sse-bar" style="display:inline-block; padding:0.4rem 0.9rem; border-radius:999px; background:var(--primary-soft); color:var(--primary); font-size:0.78rem;">
+    <span id="sse-dot" style="display:inline-block; width:8px; height:8px; background:#0F6E4F; border-radius:999px; vertical-align:middle; margin-right:6px; animation:pulse 1.5s infinite;"></span>
+    <span id="sse-msg">Connecting live updates…</span>
+    <a href="#" onclick="window.location.reload(); return false;" style="margin-left:0.75rem; font-size:0.78rem;">Reload table</a>
+  </div>
+  <div id="queue-bar" style="display:none; padding:0.4rem 0.9rem; border-radius:999px; background:#FFF4D6; color:#8A5F17; font-size:0.78rem;">
+    <span id="queue-msg">⚙️ Queue: …</span>
+  </div>
 </div>
+<script>
+(function(){
+  async function poll() {
+    try {
+      const r = await fetch('/api/queue-status');
+      const q = await r.json();
+      const pending = (q.todo||0) + (q.doing||0);
+      const bar = document.getElementById('queue-bar');
+      const msg = document.getElementById('queue-msg');
+      if (pending > 0) {
+        bar.style.display = 'inline-block';
+        msg.textContent = `⚙️ Scoring queue: ${q.doing||0} in flight, ${q.todo||0} waiting · ${q.succeeded||0} done this session`;
+      } else if (q.succeeded && q.succeeded > 0) {
+        bar.style.display = 'inline-block';
+        bar.style.background = '#D4EDE1';
+        bar.style.color = '#0F6E4F';
+        msg.textContent = `✓ Queue drained — ${q.succeeded} jobs completed`;
+      }
+    } catch (e) {}
+  }
+  poll();
+  setInterval(poll, 4000);
+})();
+</script>
 <style>@keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.3 } }</style>
 
 <script>

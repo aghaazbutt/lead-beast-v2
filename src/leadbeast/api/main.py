@@ -1779,6 +1779,34 @@ async def alerts(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(request, "panic_alerts.html", data)
 
 
+@app.get("/api/queue-status", response_class=JSONResponse)
+async def queue_status() -> JSONResponse:
+    """Procrastinate queue depth so the UI can show real processing progress.
+
+    Returns todo/doing/succeeded/failed counts. The Opportunities page
+    polls this to render a "scoring N/M" progress bar instead of the
+    operator staring at Found=0 with no signal.
+    """
+    from sqlalchemy import text
+    try:
+        async with session_scope() as s:
+            rows = (await s.execute(text(
+                "SELECT status, count(*) FROM procrastinate_jobs "
+                "WHERE task_name IN ('process_business','process_campaign','discover_campaign') "
+                "GROUP BY status"
+            ))).all()
+        counts = {status: int(n) for status, n in rows}
+    except Exception as e:
+        logger.warning("queue_status.error", error=str(e))
+        counts = {}
+    return JSONResponse({
+        "todo": counts.get("todo", 0),
+        "doing": counts.get("doing", 0),
+        "succeeded": counts.get("succeeded", 0),
+        "failed": counts.get("failed", 0),
+    })
+
+
 @app.get("/alerts/count", response_class=HTMLResponse)
 async def alerts_count() -> HTMLResponse:
     """HTMX polling endpoint for the sidebar badge."""
