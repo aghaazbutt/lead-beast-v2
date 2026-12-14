@@ -141,7 +141,7 @@ async def opportunities(
 ) -> HTMLResponse:
     from sqlalchemy import select as _select
     from leadbeast.api.campaigns import unprocessed_count
-    from leadbeast.api.queries import opportunity_count
+    from leadbeast.api.queries import opportunity_count, pending_discovered_rows
     from leadbeast.core.models import Campaign as _Campaign, ScoreSnapshot
     campaign_uuid: UUID | None = None
     if campaign:
@@ -170,6 +170,12 @@ async def opportunities(
             total = await opportunity_count(
                 s, campaign_id=campaign_uuid, cls_filter=cls, only_hidden=only_hidden,
             )
+            # Discovered-but-not-yet-scored — shown so the operator sees the
+            # discovery output immediately instead of staring at an empty page
+            # while the queue grinds.
+            pending = await pending_discovered_rows(
+                s, campaign_id=campaign_uuid, limit=50,
+            ) if not only_hidden else []
             stats = await opportunity_stats(s, campaign_id=campaign_uuid)
             unprocessed = await unprocessed_count(s)
             # Dropdown options
@@ -204,12 +210,13 @@ async def opportunities(
                     }
     except Exception as e:
         logger.warning("opportunities.db_error", error=str(e))
-        rows, stats, unprocessed = [], {"businesses": 0, "scored": 0, "class_a_b": 0}, 0
+        rows, stats, unprocessed, pending = [], {"businesses": 0, "scored": 0, "class_a_b": 0}, 0, []
     return templates.TemplateResponse(
         request,
         "opportunities.html",
         {
             "rows": rows, "stats": stats, "unprocessed": unprocessed,
+            "pending": pending,
             "campaigns_for_dropdown": campaigns_for_dropdown,
             "latest_banner": latest_banner,
             "active_campaign_id": campaign or "",

@@ -22,7 +22,22 @@ from leadbeast.core.models import (
     Handoff,
     OpportunityHide,
     ScoreSnapshot,
+    SourceRecord,
 )
+
+
+@dataclass
+class PendingRow:
+    """Discovered but not-yet-scored lead — surfaced on Opportunities so the
+    operator sees Overture's output immediately instead of waiting for the
+    ~141s-per-business scoring queue to drain first.
+    """
+    business_id: UUID
+    name: str
+    trade: str | None
+    phone: str | None
+    size_band: str
+    source: str  # 'overture' | 'overpass' | …
 
 
 @dataclass
@@ -161,6 +176,49 @@ async def opportunity_count(
         elif _hides:
             stmt = stmt.where(Business.id.notin_(set(_hides)))
     return int((await session.execute(stmt)).scalar() or 0)
+
+
+async def pending_discovered_rows(
+    session: AsyncSession, *,
+    campaign_id: UUID | None = None,
+    limit: int = 50,
+) -> list[PendingRow]:
+    """Businesses discovered under this campaign that don't yet have a score.
+
+    Shown under the scored table so the operator sees the newly-pulled list
+    immediately — scoring can take a few minutes per business and leaving the
+    page blank until then felt broken ("where's my data?"). Joined via
+    SourceRecord.campaign_id, same lineage /process-all uses.
+    """
+    sub_scored = (
+        select(ScoreSnapshot.business_id)
+        .where(ScoreSnapshot.campaign_id == campaign_id) if campaign_id is not None
+        else select(ScoreSnapshot.business_id)
+    ).subquery()
+    stmt = (
+        select(Business, SourceRecord.source)
+        .join(SourceRecord, SourceRecord.business_id == Business.id)
+        .where(Business.id.notin_(select(sub_scored.c.business_id)))
+        .order_by(Business.canonical_name.asc())
+        .limit(min(200, max(1, limit)))
+    )
+    if campaign_id is not None:
+        stmt = stmt.where(SourceRecord.campaign_id == campaign_id)
+    seen: set[UUID] = set()
+    out: list[PendingRow] = []
+    for biz, source in (await session.execute(stmt)).all():
+        if biz.id in seen:
+            continue
+        seen.add(biz.id)
+        out.append(PendingRow(
+            business_id=biz.id,
+            name=biz.canonical_name,
+            trade=biz.trade,
+            phone=biz.phone_e164,
+            size_band=biz.size_band or "—",
+            source=source or "—",
+        ))
+    return out
 
 
 async def opportunity_stats(

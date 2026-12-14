@@ -232,6 +232,42 @@
 {% endif %}
 
 {% else %}
+{% if pending and pending|length > 0 %}
+<div class="card" style="padding:0;">
+  <div style="padding:0.75rem 1.25rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+    <div>
+      <strong>Discovered</strong>
+      <span class="muted" style="margin-left:0.5rem;">{{ pending|length }} business{{ 'es' if pending|length != 1 else '' }} — scoring in progress</span>
+    </div>
+    <span class="status-pill info">scoring…</span>
+  </div>
+  <table class="data">
+    <thead>
+      <tr>
+        <th style="padding-left:1.25rem;">Business</th>
+        <th>Trade</th>
+        <th>Phone</th>
+        <th>Source</th>
+        <th style="padding-right:1.25rem;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in pending %}
+      <tr>
+        <td style="padding-left:1.25rem;">
+          <strong><a href="/business/{{ p.business_id }}">{{ p.name }}</a></strong><br>
+          <small class="muted">{{ p.size_band }}</small>
+        </td>
+        <td>{{ p.trade or "—" }}</td>
+        <td>{{ p.phone or "—" }}</td>
+        <td><small class="muted">{{ p.source }}</small></td>
+        <td style="padding-right:1.25rem;"><span class="status-pill">Pending score</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
 <div class="card" style="text-align:center; padding:3rem 1rem;">
   {% if active_campaign_id and active_cls %}
   <h2 class="mt-0">No Class {{ active_cls }} leads in this campaign yet</h2>
@@ -253,5 +289,6 @@
   </p>
   {% endif %}
 </div>
+{% endif %}
 {% endif %}
 {% endblock %}
