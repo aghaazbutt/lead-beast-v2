@@ -475,7 +475,11 @@ def scheduler(interval_min: int = 15) -> None:
     import asyncio
     import time
 
-    from leadbeast.jobs.app import evaluate_watches_task, procrastinate_app
+    from leadbeast.jobs.app import (
+        evaluate_watches_task,
+        procrastinate_app,
+        sweep_unprocessed_task,
+    )
 
     async def _run() -> None:
         async with procrastinate_app.open_async():
@@ -483,7 +487,8 @@ def scheduler(interval_min: int = 15) -> None:
             while True:
                 try:
                     await evaluate_watches_task.defer_async()
-                    console.print("[dim]enqueued evaluate_watches[/dim]")
+                    await sweep_unprocessed_task.defer_async()
+                    console.print("[dim]enqueued evaluate_watches + sweep_unprocessed[/dim]")
                 except Exception as e:
                     console.print(f"[red]scheduler error: {e}[/red]")
                 await asyncio.sleep(interval_min * 60)

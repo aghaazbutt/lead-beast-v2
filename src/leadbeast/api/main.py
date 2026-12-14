@@ -443,11 +443,19 @@ async def campaigns_rerun(
     request: Request, campaign_id: str,
     radius_km: float = Form(5.0), limit: int = Form(20),
 ) -> HTMLResponse:
-    """Re-run discovery for this campaign's existing area."""
+    """Re-run discovery for this campaign, then enqueue processing (one button).
+
+    The second half — enqueue process_business for every discovered business
+    that still lacks a snapshot — used to be a separate 'Process this
+    campaign' click. Doing both from one action means a successful rerun
+    always leaves the campaign in a state where scoring will complete on its
+    own, with no second manual step.
+    """
     from fastapi.responses import RedirectResponse
     from leadbeast.core.models import Campaign as _Campaign
     from leadbeast.geo.geocoder import geocode
     from leadbeast.jobs.pipeline import discover_only
+    discovered_ids: list[UUID] = []
     try:
         async with session_scope() as s:
             c = await s.get(_Campaign, UUID(campaign_id))
@@ -459,15 +467,63 @@ async def campaigns_rerun(
                 return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
             c.status = "discovering"
             await s.flush()
-            src, new, merged, _ids = await discover_only(
+            # Campaign has no `trade` column yet; names are built as
+            # "{trade} @ {area} gap=…" by /campaigns/discover, so parse it back
+            # out. Without this, discover_only passes no trade to Overture and
+            # we get every business in the bbox (cafes, law offices, Pizza Hut
+            # in a "roofing" campaign).
+            trade = c.name.split(" @ ", 1)[0].strip().lower() if " @ " in c.name else None
+            categories = [trade] if trade else None
+            src, new, merged, discovered_ids = await discover_only(
                 s, campaign_id=c.id, lat=g.lat, lng=g.lng,
                 radius_km=radius_km, limit=limit, area_label=c.area,
+                categories=categories,
             )
             c.status = "discovered"
-        logger.info("campaign.reran", campaign=campaign_id, source_records=src, new=new)
+        logger.info("campaign.reran", campaign=campaign_id, trade=trade,
+                    source_records=src, new=new)
     except Exception as e:
         logger.warning("campaign_rerun.error", error=str(e))
-    return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
+        return RedirectResponse(f"/campaigns/{campaign_id}", status_code=303)  # type: ignore[return-value]
+
+    enqueued = await _enqueue_processing(campaign_id, discovered_ids)
+    logger.info("campaign.rerun.processing_enqueued", campaign=campaign_id, count=enqueued)
+    return RedirectResponse(
+        f"/campaigns/{campaign_id}?processing={enqueued}", status_code=303,
+    )  # type: ignore[return-value]
+
+
+async def _enqueue_processing(campaign_id: str, business_ids: list[UUID]) -> int:
+    """Enqueue process_business for each id. Procrastinate first, inline fallback."""
+    if not business_ids:
+        return 0
+    try:
+        from leadbeast.jobs.app import process_business_task, procrastinate_app
+        async with procrastinate_app.open_async():
+            for bid in business_ids:
+                await process_business_task.defer_async(
+                    business_id=str(bid),
+                    campaign_id=campaign_id,
+                    pack_dir="packs/visibility_gap",
+                )
+        return len(business_ids)
+    except Exception as enq_err:
+        from pathlib import Path
+        from leadbeast.jobs.pipeline import process_business
+        from leadbeast.packs.loader import load_pack
+        pack_spec = load_pack(Path("packs/visibility_gap"))
+        logger.warning("campaign.enqueue_failed_falling_back_inline", error=str(enq_err))
+        done = 0
+        async with session_scope() as s2:
+            for bid in business_ids:
+                try:
+                    await process_business(
+                        s2, business_id=bid, campaign_id=UUID(campaign_id), pack=pack_spec,
+                    )
+                    done += 1
+                except Exception as pe:
+                    logger.warning("campaign.one_inline_failed", bid=str(bid), error=str(pe))
+        return done
 
 
 @app.post("/campaigns/{campaign_id}/process-all", response_class=HTMLResponse)

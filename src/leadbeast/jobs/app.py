@@ -86,6 +86,54 @@ async def process_campaign_task(campaign_id: str, pack_dir: str) -> dict:
     return {"campaign_id": campaign_id, "enqueued": enqueued}
 
 
+@procrastinate_app.task(name="sweep_unprocessed", queue="pipeline")
+async def sweep_unprocessed_task(pack_dir: str = "packs/visibility_gap") -> dict:
+    """Walk every campaign, enqueue process_business for its unscored businesses.
+
+    Scheduler fires this on an interval so a stuck campaign (geocode failed,
+    worker crashed mid-fanout, operator never clicked Process) heals itself
+    without a UI action. Idempotent: process_business is a no-op when a
+    snapshot already exists for (business, campaign).
+    """
+    from sqlalchemy import distinct, select as _select
+
+    from leadbeast.core.db import session_scope
+    from leadbeast.core.models import Campaign, ScoreSnapshot, SourceRecord
+
+    enqueued_per_campaign: dict[str, int] = {}
+    async with session_scope() as s:
+        active_campaigns = (await s.execute(
+            _select(Campaign.id).where(Campaign.status.notin_(["deleted", "paused"]))
+        )).scalars().all()
+
+        for camp_id in active_campaigns:
+            already_scored = set((await s.execute(
+                _select(ScoreSnapshot.business_id)
+                .where(ScoreSnapshot.campaign_id == camp_id)
+            )).scalars().all())
+            unprocessed = [
+                bid for bid in (await s.execute(
+                    _select(distinct(SourceRecord.business_id)).where(
+                        SourceRecord.campaign_id == camp_id,
+                        SourceRecord.business_id.isnot(None),
+                    )
+                )).scalars().all()
+                if bid not in already_scored
+            ]
+            if unprocessed:
+                for bid in unprocessed:
+                    await process_business_task.defer_async(
+                        business_id=str(bid),
+                        campaign_id=str(camp_id),
+                        pack_dir=pack_dir,
+                    )
+                enqueued_per_campaign[str(camp_id)] = len(unprocessed)
+
+    total = sum(enqueued_per_campaign.values())
+    logger.info("sweep_unprocessed.done", total=total, campaigns=len(enqueued_per_campaign))
+    return {"total_enqueued": total, "per_campaign": enqueued_per_campaign}
+
+
 @procrastinate_app.task(name="evaluate_watches", queue="alerts")
 async def evaluate_watches_task() -> dict:
     """Walk enabled watches, fire notifications for new matches. Idempotent per watch+dedupe_key."""
