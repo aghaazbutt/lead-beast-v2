@@ -1,78 +1,213 @@
 {% extends "base.html" %}
-{% block title %}Sources, cost, accuracy — LeadBeast{% endblock %}
+{% block title %}Sources, health and results — LeadBeast{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Sources, cost, accuracy</h1>
-  <p class="subtitle">
-    The 47-source registry per Dev Spec. "Live" = at least one SourceRecord in the DB;
-    "manual" / "authorized_api" = the adapter exists but needs human action or client consent.
-  </p>
+
+<div class="page-head">
+  <div class="page-head__title">
+    <h1>Sources, health and results</h1>
+    <div class="tagline max-820">Where leads come from, whether each source is working, and what it produced. Each source runs on its own: switch it on or off, set its limits, or remove it. Free sources run by default. Paid sources are optional.</div>
+  </div>
 </div>
 
-<div class="stat-row">
-  <div class="stat-card"><label>Source records in DB</label><span class="stat-value">{{ totals.records }}</span></div>
-  <div class="stat-card"><label>Sources actually used</label><span class="stat-value">{{ totals.sources_used }}</span></div>
-  <div class="stat-card"><label>In the registry</label><span class="stat-value">{{ totals.registry_total }}</span></div>
+<div data-tabs="src" role="tablist" class="tab-row">
+  <button class="chip is-active" data-tab-group="src" data-tab="sources" role="tab">Sources</button>
+  <button class="chip" data-tab-group="src" data-tab="health" role="tab">Health</button>
+  <button class="chip" data-tab-group="src" data-tab="results" role="tab">Results</button>
+  <button class="chip" data-tab-group="src" data-tab="research" role="tab">Research tasks</button>
+  <button class="chip" data-tab-group="src" data-tab="export" role="tab">Export &amp; hand-off</button>
 </div>
 
-{% if rows %}
-<div class="card" style="padding:0;">
-  <table class="data">
-    <thead>
-      <tr>
-        <th style="padding-left:1.25rem;">ID</th>
-        <th>Name</th>
-        <th>Category</th>
-        <th>Access mode</th>
-        <th>Auto?</th>
-        <th style="text-align:right;">Records</th>
-        <th style="padding-right:1.25rem;">Status</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for r in rows %}
-      <tr>
-        <td style="padding-left:1.25rem;"><code>{{ r.sid }}</code></td>
-        <td><strong>{{ r.name }}</strong></td>
-        <td class="muted" style="font-size:0.82rem;">{{ r.category }}</td>
-        <td><span class="status-pill">{{ r.mode }}</span></td>
-        <td>
-          <button type="button" onclick="toggleSource('{{ r.sid }}', this)"
-                  class="status-pill {% if r.automation_allowed %}ok{% endif %}"
-                  style="cursor:pointer; border:0;">
-            {% if r.automation_allowed %}yes{% else %}no{% endif %}
-          </button>
-        </td>
-        <td style="text-align:right;"><strong>{{ r.records }}</strong></td>
-        <td style="padding-right:1.25rem;">
-          {% if r.status == 'live' %}<span class="status-pill ok">Live</span>
-          {% elif r.status == 'manual' %}<span class="status-pill warn">Manual</span>
-          {% elif r.status in ['free', 'free_tier'] %}<span class="status-pill info">Ready</span>
-          {% elif r.status == 'authorized_api' %}<span class="status-pill">Needs OAuth</span>
-          {% elif r.status == 'restricted' %}<span class="status-pill alert">Restricted</span>
-          {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="two-col">
+  <div class="two-col__main">
+
+    <!-- Sources tab -->
+    <div data-tab-group="src" data-panel="sources">
+      <div class="stat-grid stat-grid--3">
+        <div class="stat"><div class="stat__label">Source records in DB</div><div class="stat__value">{{ totals.records }}</div></div>
+        <div class="stat"><div class="stat__label">Sources actually used</div><div class="stat__value">{{ totals.sources_used }}</div></div>
+        <div class="stat"><div class="stat__label">In the registry</div><div class="stat__value">{{ totals.registry_total }}</div></div>
+      </div>
+
+      <div class="card--outlined-blue mt-12">
+        <div class="card__title">How a search uses these sources <span class="sub">· the same six steps every time, run by the Sourcing Madness discovery module</span></div>
+        <div class="stat-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));">
+          <div class="card card--flat"><strong style="color:var(--primary-dark);">1. Discover</strong><div class="hint">Overture + OSM + registry sources</div></div>
+          <div class="card card--flat"><strong style="color:var(--primary-dark);">2. Dedupe</strong><div class="hint">Identity resolver merges rows</div></div>
+          <div class="card card--flat"><strong style="color:var(--primary-dark);">3. Activity check</strong><div class="hint">Drop closed/stale</div></div>
+          <div class="card card--flat"><strong style="color:var(--primary-dark);">4. Audit</strong><div class="hint">~25 detectors run</div></div>
+          <div class="card card--flat"><strong style="color:var(--primary-dark);">5. Score</strong><div class="hint">lb-score-1.1</div></div>
+          <div class="card card--flat"><strong style="color:var(--primary-dark);">6. Hand-off</strong><div class="hint">Only with your OK</div></div>
+        </div>
+      </div>
+
+      {% if rows %}
+      <div class="data-table mt-12">
+        <div class="flex-between" style="padding:12px 14px; border-bottom:1px solid var(--border-soft);">
+          <div class="card__title">Source registry <span class="sub">· {{ rows|length }} rows</span></div>
+        </div>
+        <div class="data-table__head" style="grid-template-columns: 70px 1.3fr 1fr 110px 80px 80px 110px;">
+          <div>ID</div><div>Source</div><div>Category</div><div>Access</div><div>Auto</div><div>Records</div><div>Status</div>
+        </div>
+        {% for r in rows %}
+        <div class="data-table__row" style="grid-template-columns: 70px 1.3fr 1fr 110px 80px 80px 110px;">
+          <div><code>{{ r.sid }}</code></div>
+          <div style="font-weight:600;">{{ r.name }}</div>
+          <div class="hint">{{ r.category }}</div>
+          <div><span class="status-pill none">{{ r.mode }}</span></div>
+          <div>
+            <button type="button" onclick="toggleSource('{{ r.sid }}', this)" class="toggle-switch {% if r.automation_allowed %}is-on{% else %}is-off{% endif %}">
+              {% if r.automation_allowed %}On{% else %}Off{% endif %}
+            </button>
+          </div>
+          <div style="font-weight:700;">{{ r.records }}</div>
+          <div>
+            {% if r.status == 'live' %}<span class="status-pill active">Live</span>
+            {% elif r.status == 'manual' %}<span class="status-pill inactive">Manual</span>
+            {% elif r.status in ['free', 'free_tier'] %}<span class="status-pill new">Ready</span>
+            {% elif r.status == 'authorized_api' %}<span class="status-pill none">OAuth</span>
+            {% elif r.status == 'restricted' %}<span class="status-pill none" style="background:var(--danger-soft); color:var(--danger);">Restricted</span>
+            {% else %}<span class="status-pill none">{{ r.status }}</span>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+        <div class="data-table__notice">Automated rows are runnable only where a connector is built; Manual task and Method rows become tasks for a person. In the product each row carries its URL, terms link and review date from the registry file.</div>
+      </div>
+      {% else %}
+      <div class="card" style="text-align:center; padding:48px 20px;">
+        <h2>Registry not yet seeded</h2>
+        <div class="hint">Run <code>leadbeast seed</code> to populate the source registry.</div>
+      </div>
+      {% endif %}
+
+      <div class="card mt-12">
+        <strong>Bring your own list</strong>
+        <div class="hint">Already have prospects, just emails or just website URLs? Upload the list and LeadBeast enriches and scores each one. Do-not-contact check is applied on upload, before anything else.</div>
+        <div class="stat-grid stat-grid--3">
+          <a href="/prospects" class="card card--flat" style="border-style:dashed; text-align:center; text-decoration:none; color:var(--text);">Upload a list (CSV)</a>
+          <div class="card card--flat"><strong>Accepts</strong><div class="hint">Email only, URL only, or both</div></div>
+          <div class="card card--flat"><strong>What happens next</strong><div class="hint">Same enrichment and fit gate as a sourced lead.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Health tab -->
+    <div data-tab-group="src" data-panel="health" hidden>
+      <div class="card">
+        <div class="card__title">Source health <span class="sub">· Real numbers appear after the first campaign run.</span></div>
+        {% if rows %}
+        <div class="data-table">
+          <div class="data-table__head" style="grid-template-columns: 1.5fr 120px 100px 1.4fr;">
+            <div>Source</div><div>Status</div><div>Records</div><div>What is happening</div>
+          </div>
+          {% for r in rows[:20] %}
+          <div class="data-table__row" style="grid-template-columns: 1.5fr 120px 100px 1.4fr;">
+            <div><strong>{{ r.name }}</strong><div class="hint">{{ r.category }}</div></div>
+            <div>
+              {% if r.records > 0 %}<span class="status-pill active">Live</span>
+              {% elif r.automation_allowed %}<span class="status-pill new">Ready</span>
+              {% else %}<span class="status-pill none">Idle</span>{% endif %}
+            </div>
+            <div style="font-weight:700;">{{ r.records }}</div>
+            <div class="hint">{% if r.records > 0 %}Returning real rows.{% else %}No run yet.{% endif %}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Results tab -->
+    <div data-tab-group="src" data-panel="results" hidden>
+      <div class="hint">What the engine produced and what turns into customers. Figures update once campaigns run and outcomes are logged.</div>
+      <div class="stat-grid stat-grid--3 mt-12">
+        <div class="stat"><div class="stat__label">Businesses in view</div><div class="stat__value">{{ totals.records }}</div></div>
+        <div class="stat"><div class="stat__label">Sources used</div><div class="stat__value">{{ totals.sources_used }}</div></div>
+        <div class="stat"><div class="stat__label">Registry total</div><div class="stat__value">{{ totals.registry_total }}</div></div>
+      </div>
+      <div class="card mt-12">
+        <strong>What the system learned</strong>
+        <div class="hint">Not enough outcomes yet. The scoring numbers (model lb-score-1.1) stay as set until at least 50 outcomes are logged for one industry. A live model is never edited, so you can always see which numbers produced a score.</div>
+      </div>
+    </div>
+
+    <!-- Research tasks tab -->
+    <div data-tab-group="src" data-panel="research" hidden>
+      <div class="hint">Checks only a person can do, for sources LeadBeast must not fetch by itself. Open the <a href="/research" style="color:var(--primary-dark); text-decoration:underline;">Research tasks board</a> to view and complete them.</div>
+      <div class="card mt-12">
+        <a class="btn btn--primary" href="/research">Open research task board →</a>
+      </div>
+    </div>
+
+    <!-- Export tab -->
+    <div data-tab-group="src" data-panel="export" hidden>
+      <div class="card">
+        <strong>Export your results</strong>
+        <div class="stat-grid stat-grid--2">
+          <div class="card card--flat">
+            <strong>Single lead</strong>
+            <div class="hint">One PDF visibility report, or a CSV row, for whichever lead you're viewing.</div>
+            <div><a href="/opportunities" style="color:var(--primary-dark); text-decoration:underline;">Open a lead →</a></div>
+          </div>
+          <div class="card card--flat">
+            <strong>Whole pack / queue</strong>
+            <div class="hint">Every lead in the current ICP pack or calling queue, bundled into one file.</div>
+            <div><a href="/opportunities.csv" style="color:var(--primary-dark); text-decoration:underline;">Download CSV</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="card mt-12">
+        <strong>Hand off and back up</strong>
+        <div class="hint">An approved lead goes to EspoCRM. An export file is always available as a backup. You see the failure when EspoCRM cannot be reached.</div>
+        <div class="stat-grid stat-grid--3">
+          <div class="card card--flat"><strong>EspoCRM hand-off</strong><div class="hint">The main route. Sends the approved lead and the draft.</div></div>
+          <div class="card card--flat"><strong>Export file (CSV)</strong><div class="hint">The backup. Same lead and details in one file.</div></div>
+          <div class="card card--flat"><strong>Do-not-contact check</strong><div class="hint">Runs before both, every time.</div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <aside class="two-col__side">
+    <div class="card">
+      <strong>Cost guard</strong>
+      <div style="font-size:22px; font-weight:700;">$0 <span class="hint" style="font-weight:500;">spent this month of a $30 cap</span></div>
+      <div class="flex-between"><span>Server</span><strong>$0</strong></div>
+      <div class="flex-between"><span>Paid sources (optional)</span><strong>$0</strong></div>
+      <div class="hint">Spending pauses itself before it passes the cap.</div>
+    </div>
+    <div class="card">
+      <strong>Accuracy and safety</strong>
+      <div class="flex-between"><span>Sources used</span><strong>{{ totals.sources_used }}</strong></div>
+      <div class="flex-between"><span>Source records in DB</span><strong>{{ totals.records }}</strong></div>
+      <div class="flex-between"><span>Do-not-contact entries</span><strong>—</strong></div>
+      <a href="/customers" style="color:var(--primary-dark); text-decoration:underline; font-size:12px;">Review the do-not-contact list →</a>
+    </div>
+    <div class="card">
+      <strong>Swappable parts</strong>
+      <div class="hint" style="font-size:13px; line-height:1.7;">
+        Hand-off: EspoCRM, with an export file as backup<br>
+        AI model: Local (Ollama) or Groq<br>
+        Reports: Metabase, same server
+      </div>
+    </div>
+  </aside>
 </div>
-{% else %}
-<div class="card" style="text-align:center; padding:2rem;">
-  <h2 class="mt-0">Registry not yet seeded</h2>
-  <p class="muted">Run <code>leadbeast seed</code> to populate the 47-source registry.</p>
-</div>
-{% endif %}
 
 <script>
 async function toggleSource(sid, btn) {
-  const r = await fetch(`/sources/${sid}/toggle`, { method: 'POST' });
-  const d = await r.json();
-  if (d.ok) {
-    btn.textContent = d.enabled ? 'yes' : 'no';
-    btn.classList.toggle('ok', d.enabled);
-  } else {
-    alert('Toggle failed: ' + (d.error || 'unknown'));
+  try {
+    const r = await fetch(`/sources/${sid}/toggle`, { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) {
+      btn.textContent = d.enabled ? 'On' : 'Off';
+      btn.classList.toggle('is-on', !!d.enabled);
+      btn.classList.toggle('is-off', !d.enabled);
+    } else {
+      alert('Toggle failed: ' + (d.error || 'unknown'));
+    }
+  } catch (e) {
+    alert('Toggle failed: ' + e.message);
   }
 }
 window.toggleSource = toggleSource;

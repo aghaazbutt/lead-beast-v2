@@ -1,125 +1,118 @@
 {% extends "base.html" %}
 {% block title %}Panic Alerts — LeadBeast{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Panic Alerts</h1>
-  <p class="subtitle">LeadBeast watches around the clock. You decide the category once; it tells you the moment a business matches.</p>
+
+<div class="page-head">
+  <div class="page-head__title">
+    <h1>Panic Alerts</h1>
+    <div class="tagline">LeadBeast watches around the clock. You decide the industry once; it tells you the moment a business matches.</div>
+  </div>
+  <div class="page-head__actions">
+    <a class="btn btn--primary" href="/watches/new">+ New watch</a>
+  </div>
 </div>
 
-<div class="stat-row">
-  <div class="stat-card"><label>Active watches</label><span class="stat-value">{{ active_watches }}</span></div>
-  <div class="stat-card"><label>Alerts today</label><span class="stat-value" style="color:#B2403A;">{{ alerts_today }}</span></div>
-  <div class="stat-card"><label>Awaiting your review</label><span class="stat-value">{{ awaiting }}</span></div>
-  <div class="stat-card"><label>Paused watches</label><span class="stat-value">{{ paused_watches }}</span></div>
+<div class="stat-grid stat-grid--4">
+  <div class="stat"><div class="stat__label">Active watches</div><div class="stat__value">{{ active_watches }}</div></div>
+  <div class="stat"><div class="stat__label">Alerts today</div><div class="stat__value" style="color:var(--panic);">{{ alerts_today }}</div></div>
+  <div class="stat"><div class="stat__label">Awaiting your review</div><div class="stat__value">{{ awaiting }}</div></div>
+  <div class="stat"><div class="stat__label">Paused watches</div><div class="stat__value">{{ paused_watches }}</div></div>
 </div>
 
-<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
-  <div>
-    <div class="card">
-      <h2>Inbox <small class="muted" style="font-weight:400;">Newest first</small></h2>
-      {% if inbox %}
+<div class="two-col">
+  <div class="two-col__main">
+    <div class="card__title">Inbox <span class="sub">· Newest first</span></div>
+    {% if inbox %}
       {% for a in inbox %}
-      <div style="border-bottom: 1px solid var(--border); padding: 12px 0;">
-        <div style="display:flex; justify-content:space-between; align-items:start;">
+      <div class="alert-card alert-card--panic inbox-item">
+        <div class="flex-between">
           <div>
-            <strong>{{ a.business_name }}</strong>{% if a.area %} · {{ a.area }}{% endif %}
-            <div style="margin-top:4px; color: var(--text);">{{ a.line }}</div>
-            <div class="muted" style="font-size:0.85rem; margin-top:4px;">
-              Pressure {{ a.pressure }}, {{ a.direction }} · {{ a.status }}
-            </div>
+            <strong style="font-size:14px;">{{ a.business_name }}</strong>
+            {% if a.area %}<span class="hint">· {{ a.area }}</span>{% endif %}
+            <span class="pill pill--panic">NEW TRIGGER</span>
           </div>
-          <div class="muted" style="font-size:0.85rem;">{{ a.created_at.strftime("%H:%M") }}</div>
+          <span class="hint">{{ a.created_at.strftime("%H:%M") }}</span>
         </div>
-        <div class="flex gap-sm" style="margin-top:8px; flex-wrap:wrap;">
-          <a class="btn" href="/business/{{ a.business_id }}" style="padding:6px 12px; font-size:0.82rem;">Open Business 360</a>
-          <a class="btn secondary" href="/business/{{ a.business_id }}#draft" style="padding:6px 12px; font-size:0.82rem;">Draft a message</a>
-          <form method="post" action="/alerts/{{ a.id }}/feedback" style="display:inline;">
+        <div style="font-size:13px; line-height:1.5; margin-top:4px;">{{ a.line }}</div>
+        <div class="hint">Pressure {{ a.pressure }}, {{ a.direction }} · {{ a.status }}</div>
+        <div class="row mt-8">
+          <a class="btn btn--primary btn--sm" href="/business/{{ a.business_id }}">Open Business 360</a>
+          <a class="btn btn--sm" href="/business/{{ a.business_id }}#draft">Open contact details</a>
+          <form method="post" action="/alerts/{{ a.id }}/feedback" style="margin:0;">
             <input type="hidden" name="kind" value="snooze">
-            <button class="btn secondary" type="submit" style="padding:6px 12px; font-size:0.82rem;">Snooze</button>
+            <button class="btn btn--sm" type="submit">Snooze</button>
           </form>
-          <form method="post" action="/alerts/{{ a.id }}/feedback" style="display:inline;">
+          <form method="post" action="/alerts/{{ a.id }}/feedback" style="margin:0;">
             <input type="hidden" name="kind" value="not_a_fit">
-            <button class="btn secondary" type="submit" style="padding:6px 12px; font-size:0.82rem;">Not a fit</button>
+            <button class="btn btn--sm" type="submit">Not a fit</button>
           </form>
         </div>
       </div>
       {% endfor %}
-      {% else %}
-      <p class="muted" style="text-align:center; padding:2rem;">
-        No alerts yet. Create a watch on the right to get notified when businesses in your target categories show pressure.
-      </p>
-      {% endif %}
+    {% else %}
+    <div class="card" style="text-align:center; padding:48px 20px;">
+      <h2>No alerts yet</h2>
+      <div class="hint">Create a watch on the right to get notified when businesses in your target categories show pressure.</div>
     </div>
+    {% endif %}
   </div>
 
-  <div>
+  <aside class="two-col__side">
     <div class="card">
-      <h2>Your watches <a class="btn" href="/watches/new" style="float:right; padding:6px 14px; font-size:13px;">+ New watch</a></h2>
+      <strong>Your watches</strong>
       {% if watches %}
-      {% for w in watches %}
-      <div style="border-bottom:1px solid var(--border); padding:10px 0;">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-          <div>
-            <strong>{{ w.name }}</strong>
-            <div class="muted" style="font-size:0.85rem; margin-top:4px;">
-              {% if w.rule.industries %}{{ w.rule.industries|join(', ') }}{% else %}All industries{% endif %}
-              · min pressure {{ w.rule.min_pressure or 60 }}
-              {% if w.rule.rising_only %}· rising only{% endif %}
+        {% for w in watches %}
+        <div class="card__divider" style="padding-top:8px;">
+          <div class="flex-between">
+            <div>
+              <strong style="font-size:13px;">{{ w.name }}</strong>
+              <div class="hint">
+                {% if w.rule.industries %}{{ w.rule.industries|join(', ') }}{% else %}All industries{% endif %}
+                · min pressure {{ w.rule.min_pressure or 60 }}
+                {% if w.rule.rising_only %}· rising only{% endif %}
+              </div>
             </div>
+            <form method="post" action="/watches/{{ w.id }}/toggle" style="margin:0;">
+              <button class="toggle-switch {% if w.enabled %}is-on{% else %}is-off{% endif %}" type="submit" aria-pressed="{{ 'true' if w.enabled else 'false' }}">
+                {{ 'On' if w.enabled else 'Off' }}
+              </button>
+            </form>
           </div>
-          <form method="post" action="/watches/{{ w.id }}/toggle" style="margin:0;">
-            <button type="submit" style="background:none; border:0; cursor:pointer; padding:0;">
-              <label class="toggle">
-                <input type="checkbox" {% if w.enabled %}checked{% endif %} disabled>
-                <span class="slider"></span>
-              </label>
-            </button>
-          </form>
+          <details style="margin-top:6px;">
+            <summary style="font-size:12px; color:var(--text-muted); cursor:pointer;">Edit / delete</summary>
+            <form method="post" action="/watches/{{ w.id }}/edit" style="margin-top:6px; display:grid; grid-template-columns: 2fr 1fr auto; gap:6px; align-items:end;">
+              <label class="labeled-field">Name<input type="text" name="name" value="{{ w.name }}" required></label>
+              <label class="labeled-field">Min pressure<input type="number" name="min_pressure" value="{{ w.rule.min_pressure or 60 }}"></label>
+              <button class="btn btn--sm btn--primary" type="submit">Save</button>
+            </form>
+            <form method="post" action="/watches/{{ w.id }}/delete" style="margin-top:6px;" onsubmit="return confirm('Delete this watch?');">
+              <button class="btn btn--sm" type="submit" style="color:var(--danger);">🗑 Delete watch</button>
+            </form>
+          </details>
         </div>
-        <details style="margin-top:0.5rem;">
-          <summary style="font-size:0.78rem; color:var(--text-muted); cursor:pointer;">Edit / delete</summary>
-          <form method="post" action="/watches/{{ w.id }}/edit" style="margin-top:0.5rem; display:grid; grid-template-columns: 2fr 1fr auto auto; gap:0.4rem; align-items:end;">
-            <input type="text" name="name" value="{{ w.name }}" placeholder="name" required style="padding:4px 8px; font-size:0.78rem;">
-            <input type="number" name="min_pressure" value="{{ w.rule.min_pressure or 60 }}" style="padding:4px 8px; font-size:0.78rem;">
-            <button class="btn" type="submit" style="padding:4px 10px; font-size:0.78rem;">Save</button>
-          </form>
-          <form method="post" action="/watches/{{ w.id }}/delete" style="margin-top:0.4rem; display:inline;"
-                onsubmit="return confirm('Delete this watch?');">
-            <button class="btn secondary" type="submit" style="padding:4px 10px; font-size:0.78rem; color:var(--danger);">🗑 Delete watch</button>
-          </form>
-        </details>
-      </div>
-      {% endfor %}
+        {% endfor %}
       {% else %}
-      <p class="muted">No watches yet.</p>
+      <div class="hint">No watches yet.</div>
       {% endif %}
     </div>
 
     <div class="card">
-      <h2>How you're notified</h2>
-      <table style="width:100%;">
-        <tbody>
-          <tr><td>In-app inbox</td><td style="text-align:right;"><span class="badge badge-class-a">Healthy</span></td></tr>
-          {% for c in channels %}
-          <tr><td>{{ c.kind }}</td><td style="text-align:right;">
-            {% if c.healthy %}<span class="badge badge-class-a">Healthy</span>
-            {% else %}<span class="badge badge-class-d">Down</span>{% endif %}
-          </td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      <p class="muted" style="margin-top:0.75rem; font-size:0.85rem;">
-        Free and self-hosted first. Quiet hours 22:00–08:00 Asia/Karachi, pressure 85+ breaks through.
-      </p>
+      <strong>How you're notified</strong>
+      <div class="flex-between"><span>In-app inbox</span><span style="color:var(--success); font-weight:600;">Healthy</span></div>
+      {% for c in channels %}
+      <div class="flex-between">
+        <span>{{ c.kind }}</span>
+        {% if c.healthy %}<span style="color:var(--success); font-weight:600;">Healthy</span>
+        {% else %}<span style="color:var(--text-faint); font-weight:600;">Not set up</span>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="hint">Free and self-hosted first. Quiet hours 22:00–08:00 Asia/Karachi, pressure 85+ breaks through.</div>
     </div>
 
-    <div class="card">
-      <h2>Guardrails</h2>
-      <p class="muted">
-        Alerts reach you only. Nothing is sent to a business without your approval, and pressure
-        never appears in a message. A watch under 90% precision goes to the digest, marked "unverified".
-      </p>
+    <div class="card--tint-blue">
+      <strong>Guardrails</strong><br>
+      Alerts reach you only. LeadBeast never contacts a business; hand-off happens only when you approve it in Business 360. A watch under 90% precision goes to the digest, marked "unverified", not as an instant alert.
     </div>
-  </div>
+  </aside>
 </div>
 {% endblock %}

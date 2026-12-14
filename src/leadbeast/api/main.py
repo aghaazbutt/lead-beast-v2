@@ -1695,29 +1695,72 @@ async def source_toggle(source_id: str) -> JSONResponse:
 
 
 @app.get("/customers", response_class=HTMLResponse)
-async def customers_page(request: Request) -> HTMLResponse:
-    """Customer directory (M11) — won leads tracked here."""
+async def customers_page(request: Request, status: str = "") -> HTMLResponse:
+    """Customer directory (M11) — won leads tracked here, plus DNC panel."""
     from sqlalchemy import select as _select
-    from leadbeast.core.models import CustomerRecord
+    from leadbeast.core.models import CustomerRecord, Business as _Business, Suppression as _Supp
     rows: list[dict] = []
+    dnc_rows: list[dict] = []
     try:
         async with session_scope() as s:
-            # CustomerRecord may not exist yet in older schemas — guard it.
             try:
-                cs = (await s.execute(_select(CustomerRecord).limit(200))).scalars().all()
-                for c in cs:
+                q = _select(CustomerRecord, _Business).join(_Business, CustomerRecord.business_id == _Business.id).limit(400)
+                res = (await s.execute(q)).all()
+                for c, biz in res:
                     rows.append({
                         "id": str(c.id),
                         "business_id": str(c.business_id),
+                        "name": biz.canonical_name if biz else str(c.business_id)[:8] + "…",
+                        "city": (biz.address or {}).get("city") if biz and biz.address else None,
                         "status": c.status,
                         "monthly_fee": c.monthly_fee,
                         "started_at": c.started_at,
+                        "notes": c.notes or "",
                     })
             except Exception:
                 rows = []
+            try:
+                dq = (await s.execute(_select(_Supp).order_by(_Supp.added_at.desc()).limit(200))).scalars().all()
+                for d in dq:
+                    dnc_rows.append({
+                        "id": str(d.id),
+                        "kind": d.kind,
+                        "value_hash": d.value_hash,
+                        "reason": d.reason,
+                        "source": d.source,
+                        "added_at": d.added_at,
+                    })
+            except Exception:
+                dnc_rows = []
     except Exception as e:
         logger.warning("customers.error", error=str(e))
-    return templates.TemplateResponse(request, "customers.html", {"rows": rows})
+    # Apply status filter if provided
+    filter_status = status if status in ("active", "inactive", "new_customer") else ""
+    filtered = [r for r in rows if r["status"] == filter_status] if filter_status else rows
+    counts = {
+        "all": len(rows),
+        "active": sum(1 for r in rows if r["status"] == "active"),
+        "inactive": sum(1 for r in rows if r["status"] == "inactive"),
+        "new_customer": sum(1 for r in rows if r["status"] == "new_customer"),
+    }
+    return templates.TemplateResponse(request, "customers.html", {
+        "rows": filtered, "all_rows": rows, "counts": counts,
+        "active_status": filter_status, "dnc_rows": dnc_rows,
+    })
+
+
+@app.post("/dnc/{dnc_id}/delete", response_class=HTMLResponse)
+async def dnc_delete(request: Request, dnc_id: str) -> HTMLResponse:
+    """Remove an entry from the do-not-contact list."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import delete as _delete
+    from leadbeast.core.models import Suppression as _Supp
+    try:
+        async with session_scope() as s:
+            await s.execute(_delete(_Supp).where(_Supp.id == UUID(dnc_id)))
+    except Exception as e:
+        logger.warning("dnc_delete.error", error=str(e))
+    return RedirectResponse("/customers", status_code=303)  # type: ignore[return-value]
 
 
 @app.get("/places/details")

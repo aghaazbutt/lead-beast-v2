@@ -1,100 +1,132 @@
 {% extends "base.html" %}
 {% block title %}Clients — LeadBeast{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Clients</h1>
-  <p class="subtitle">Won customers tracked here. Add, edit and delete inline (v1.4 §7.5). Do-not-contact panel below.</p>
+
+<div class="page-head">
+  <div class="page-head__title">
+    <h1>Client Directory <span class="pill pill--new">New</span></h1>
+    <div class="tagline max-820">Every business you've closed, kept in one maintained list, with a persistent status shown everywhere else in the product. The do-not-contact list is below.</div>
+  </div>
+  <div class="page-head__actions">
+    <button type="button" class="btn btn--primary" data-toggle-target="#new-client-form" data-open-label="+ Add client" data-close-label="Close">+ Add client</button>
+  </div>
 </div>
 
-<div class="stat-row">
-  <div class="stat-card"><label>All</label><span class="stat-value">{{ rows|length }}</span></div>
-  <div class="stat-card"><label>Active</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "active")|list|length }}</span></div>
-  <div class="stat-card"><label>Inactive</label><span class="stat-value">{{ rows|selectattr("status", "equalto", "inactive")|list|length }}</span></div>
-  <div class="stat-card"><label>New customer</label><span class="stat-value" style="color:var(--primary);">{{ rows|selectattr("status", "equalto", "new_customer")|list|length }}</span></div>
+<div class="tab-row">
+  <a class="chip {% if not active_status %}is-active{% endif %}" href="/customers">All ({{ counts.all }})</a>
+  <a class="chip {% if active_status == 'active' %}is-active{% endif %}" href="/customers?status=active">● Active ({{ counts.active }})</a>
+  <a class="chip {% if active_status == 'inactive' %}is-active{% endif %}" href="/customers?status=inactive">● Inactive ({{ counts.inactive }})</a>
+  <a class="chip {% if active_status == 'new_customer' %}is-active{% endif %}" href="/customers?status=new_customer">● New customer ({{ counts.new_customer }})</a>
 </div>
 
-<div class="card">
-  <h3 class="mt-0">Add a client</h3>
-  <form method="post" action="/customers" style="display:grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap:0.5rem; align-items:end;">
-    <div><label class="field">Name</label><input type="text" name="name" required></div>
-    <div><label class="field">Status</label>
+<div id="new-client-form" class="card--outlined-blue max-1000" hidden>
+  <strong>Add a client</strong>
+  <form method="post" action="/customers" class="form-grid">
+    <label class="labeled-field">Business name<input type="text" name="name" required></label>
+    <label class="labeled-field">Status
       <select name="status">
         <option value="active">Active</option>
         <option value="inactive">Inactive</option>
         <option value="new_customer">New customer</option>
       </select>
+    </label>
+    <label class="labeled-field">Monthly fee ($/mo)<input type="number" step="0.01" name="monthly_fee" placeholder="149"></label>
+    <label class="labeled-field">Notes<input type="text" name="notes"></label>
+    <div class="row" style="align-self:end;">
+      <button class="btn btn--primary" type="submit">Add client</button>
     </div>
-    <div><label class="field">Monthly fee ($)</label><input type="number" step="0.01" name="monthly_fee" placeholder="149"></div>
-    <div><label class="field">Notes</label><input type="text" name="notes"></div>
-    <button class="btn" type="submit">+ Add</button>
   </form>
 </div>
 
+<div class="stat-grid stat-grid--3 max-900">
+  <div class="stat"><div class="stat__label">Active clients</div><div class="stat__value">{{ counts.active }}</div></div>
+  <div class="stat"><div class="stat__label">Inactive: reopen candidates</div><div class="stat__value">{{ counts.inactive }}</div></div>
+  <div class="stat"><div class="stat__label">New customers, last 30 days</div><div class="stat__value">{{ counts.new_customer }}</div></div>
+</div>
+
 {% if rows %}
-<div class="card" style="padding:0;">
-  <table class="data">
-    <thead>
-      <tr>
-        <th style="padding-left:1.25rem;">Client</th>
-        <th>Status</th>
-        <th>Monthly</th>
-        <th>Started</th>
-        <th style="padding-right:1.25rem;">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for r in rows %}
-      <tr>
-        <td style="padding-left:1.25rem;">
-          <a href="/business/{{ r.business_id }}"><strong>{{ r.business_id[:8] }}…</strong></a>
-        </td>
-        <td>
-          <form method="post" action="/customers/{{ r.id }}/edit" style="margin:0;">
-            <select name="status" onchange="this.form.submit()" style="padding:4px 8px; font-size:0.78rem;">
-              <option value="active" {% if r.status == 'active' %}selected{% endif %}>Active</option>
-              <option value="inactive" {% if r.status == 'inactive' %}selected{% endif %}>Inactive</option>
-              <option value="new_customer" {% if r.status == 'new_customer' %}selected{% endif %}>New customer</option>
-            </select>
-          </form>
-        </td>
-        <td>{% if r.monthly_fee %}${{ "%.0f"|format(r.monthly_fee) }}/mo{% else %}—{% endif %}</td>
-        <td class="muted" style="font-size:0.82rem;">{{ r.started_at.strftime("%b %d, %Y") }}</td>
-        <td style="padding-right:1.25rem;">
-          <form method="post" action="/customers/{{ r.id }}/delete" style="display:inline;"
-                onsubmit="return confirm('Delete this client?');">
-            <button class="btn secondary" type="submit" style="padding:4px 10px; font-size:0.78rem; color:var(--danger);">🗑 Delete</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="data-table max-1000">
+  <div class="data-table__head" style="grid-template-columns: 1.6fr 1fr 1fr 1fr 130px;">
+    <div>Business</div><div>Status</div><div>Monthly</div><div>Started</div><div>Actions</div>
+  </div>
+  {% for r in rows %}
+  <div class="data-table__row" style="grid-template-columns: 1.6fr 1fr 1fr 1fr 130px;">
+    <div>
+      <a href="/business/{{ r.business_id }}" style="font-weight:600; color:var(--text);">{{ r.name }}</a>
+      {% if r.city %}<div class="hint">{{ r.city }}</div>{% endif %}
+    </div>
+    <div>
+      <form method="post" action="/customers/{{ r.id }}/edit" style="margin:0;">
+        <select name="status" onchange="this.form.submit()" style="padding:4px 8px; font-size:12px; width:auto;">
+          <option value="active" {% if r.status == 'active' %}selected{% endif %}>● Active</option>
+          <option value="inactive" {% if r.status == 'inactive' %}selected{% endif %}>● Inactive</option>
+          <option value="new_customer" {% if r.status == 'new_customer' %}selected{% endif %}>● New customer</option>
+        </select>
+      </form>
+    </div>
+    <div>{% if r.monthly_fee %}${{ "%.0f"|format(r.monthly_fee) }}/mo{% else %}—{% endif %}</div>
+    <div class="hint">{{ r.started_at.strftime("%b %d, %Y") }}</div>
+    <div class="row" style="gap:6px;">
+      <a class="btn btn--xs" href="/business/{{ r.business_id }}">Open</a>
+      <form method="post" action="/customers/{{ r.id }}/delete" style="margin:0;" onsubmit="return confirm('Delete this client?');">
+        <button class="btn btn--xs" type="submit" style="color:var(--danger);">Delete</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
 </div>
 {% else %}
-<div class="card" style="text-align:center; padding:2rem;">
-  <h2 class="mt-0">No clients yet</h2>
-  <p class="muted">Add one above, or mark a Business 360 lead "Won" to create one automatically.</p>
+<div class="card max-1000" style="text-align:center; padding:48px 20px;">
+  <h2>{% if active_status %}No {{ active_status|replace('_',' ') }} clients{% else %}No clients yet{% endif %}</h2>
+  <div class="hint">Add one with the button above, or mark a Business 360 lead "Won" to create one automatically.</div>
 </div>
 {% endif %}
 
-<!-- Do-not-contact panel (v1.4 §3.5 — Clients screen includes DNC) -->
-<div class="card">
-  <h3 class="mt-0">Do-not-contact list</h3>
-  <p class="muted" style="font-size:0.82rem;">
-    Any phone, email or domain added here blocks hand-off to EspoCRM and never appears
-    in a dialer queue. Checked before every outbound action.
-  </p>
-  <form method="post" action="/dnc" style="display:grid; grid-template-columns: 1fr 2fr 2fr auto; gap:0.5rem; align-items:end;">
-    <div><label class="field">Kind</label>
+<div class="card max-1000">
+  <div>
+    <strong>Do-not-contact list</strong> <span class="hint">· {{ dnc_rows|length }} entries. Checked before every hand-off and every export file.</span>
+  </div>
+  <div class="hint">Add a phone number, an email or a domain by hand. An owner who replies "Please remove me", and a lead you mark "Do not call again" on the Dialer Board, are added here by themselves.</div>
+  <form method="post" action="/dnc" class="form-grid">
+    <label class="labeled-field">Kind
       <select name="kind">
         <option value="phone">Phone</option>
         <option value="email">Email</option>
         <option value="domain">Domain</option>
       </select>
+    </label>
+    <label class="labeled-field">Value<input type="text" name="value" placeholder="+15185550100 or example.com" required></label>
+    <label class="labeled-field">Reason<input type="text" name="reason" value="operator_added"></label>
+    <div style="align-self:end;">
+      <button class="btn btn--primary" type="submit">Add to list</button>
     </div>
-    <div><label class="field">Value</label><input type="text" name="value" placeholder="+15185550100 or example.com" required></div>
-    <div><label class="field">Reason</label><input type="text" name="reason" value="operator_added"></div>
-    <button class="btn" type="submit">+ Add to DNC</button>
   </form>
+  <div class="data-table">
+    <div class="data-table__head" style="grid-template-columns: 90px 1.4fr 1.4fr 1fr 100px;">
+      <div>Type</div><div>Value (hashed)</div><div>Reason</div><div>Added</div><div>Action</div>
+    </div>
+    {% if dnc_rows %}
+      {% for d in dnc_rows %}
+      <div class="data-table__row" style="grid-template-columns: 90px 1.4fr 1.4fr 1fr 100px;">
+        <div><span class="status-pill none">{{ d.kind }}</span></div>
+        <div style="word-break:break-all; font-family:ui-monospace,Menlo,monospace; font-size:11px; color:var(--text-muted);">{{ d.value_hash[:16] }}…</div>
+        <div>{{ d.reason }}</div>
+        <div class="hint">{{ d.added_at.strftime("%b %d, %Y") }}</div>
+        <div>
+          <form method="post" action="/dnc/{{ d.id }}/delete" style="margin:0;" onsubmit="return confirm('Remove from do-not-contact?');">
+            <button class="btn btn--xs" type="submit" style="color:var(--danger);">Remove</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+    <div class="data-table__footer">Nobody is on the list.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card max-1000">
+  <strong>How status works</strong>
+  <div class="hint" style="font-size:13px; line-height:1.6;">Status can be set when you add or edit a client; the product also works it out from billed activity. A client becomes <strong>Inactive</strong> after 90 days with no billed activity, and <strong>New customer</strong> for its first 30 days. The same badge is reused on Opportunities, Business 360 and the Dialer Board. If someone here also shows up as a lead, the badge stops a rep from re-pitching a customer you already have.</div>
 </div>
 {% endblock %}
