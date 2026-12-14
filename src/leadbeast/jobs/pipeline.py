@@ -48,6 +48,7 @@ from leadbeast.detectors.size_estimate import SizeEstimate
 from leadbeast.detectors.social_links import SocialLinks
 from leadbeast.detectors.trend_review_pace import TrendReviewPace
 from leadbeast.detectors.vitality import VitalityDetector
+from leadbeast.detectors.website_discovery import WebsiteDiscovery
 from leadbeast.detectors.website_presence import WebsitePresence
 from leadbeast.detectors.website_quality import WebsiteQuality
 from leadbeast.evidence.fold import resolve
@@ -271,10 +272,42 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
 
         decision = decide(type("Dummy", (), {"score": best[0], "reasons": []})())
         if decision.kind == "merge" and best[1] is not None:
-            rec.business_id = best[1].id
+            existing = best[1]
+            # Enrich the existing row with any field the new payload has that
+            # the existing row is missing. Without this, every subsequent
+            # scan's richer data was dropped on the floor — the big "domain
+            # stays NULL for merged businesses → every draft claims no
+            # website" bug.
+            if not existing.domain and nrm.domain:
+                existing.domain = nrm.domain
+            if not existing.phone_e164 and nrm.phone_e164:
+                existing.phone_e164 = nrm.phone_e164
+            new_lat = p.get("lat")
+            new_lng = p.get("lng")
+            if existing.lat is None and new_lat is not None and new_lng is not None:
+                existing.lat = float(new_lat)
+                existing.lng = float(new_lng)
+                existing.geocoded_at = now()
+                from sqlalchemy import bindparam, text as _text
+                await session.execute(
+                    _text(
+                        "UPDATE business SET geom = ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography "
+                        "WHERE id = :id"
+                    ).bindparams(
+                        bindparam("lat", float(new_lat)),
+                        bindparam("lng", float(new_lng)),
+                        bindparam("id", existing.id),
+                    )
+                )
+            if not existing.trade:
+                existing.trade = (
+                    next(iter((p.get("trade_tags") or {}).values()), None)
+                    or next(iter(p.get("categories") or []), None)
+                )
+            rec.business_id = existing.id
             session.add(
                 IdentityLink(
-                    business_id=best[1].id,
+                    business_id=existing.id,
                     source_record_id=rec.id,
                     match_score=best[0],
                     rule="auto_merge",
@@ -341,6 +374,9 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
 # ---------------------------------------------------------- Stage 3: detect
 _DETECTORS = [
     WebsitePresence(),
+    # Runs AFTER WebsitePresence so it only fires when the business has no
+    # domain at all. Backfills business.domain via a real-browser DDG search.
+    WebsiteDiscovery(),
     WebsiteQuality(),
     SchemaPresence(),
     MarketingStack(),

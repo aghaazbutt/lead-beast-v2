@@ -42,16 +42,39 @@ Would it be useful if I sent over a one-page summary of what I found? No cost, a
 )
 
 
+_CONFIRMED_PROBE_SOURCES = {"web_search", "http_check", "probe", "pagespeed", "chrome"}
+
+
 def _gap_line_from_facts(resolved: dict[str, Resolved]) -> str:
-    """Pick one evidence-cited observation to lead with."""
+    """Pick one evidence-cited observation to lead with.
+
+    Only make a definitive claim ("no website", "listing not claimed") when the
+    supporting evidence came from an actual probe — not from the empty-domain
+    early-exit in WebsitePresence or the empty-source-record branch in
+    listing_claimed. Otherwise we open every outreach with a demonstrably
+    wrong statement about prospects who clearly have a website / claimed
+    listing in reality, and the operator loses trust in the first sentence.
+    """
     has_site = resolved.get("has_website")
     listing = resolved.get("listing_claimed")
-    if has_site and has_site.state == "observed_no":
+    if (
+        has_site
+        and has_site.state == "observed_no"
+        and has_site.source in _CONFIRMED_PROBE_SOURCES
+    ):
         return "There's no website I can find, which means searchers have nowhere to land."
-    if listing and listing.state == "observed_no":
+    if (
+        listing
+        and listing.state == "observed_no"
+        and listing.source in _CONFIRMED_PROBE_SOURCES
+    ):
         return "Your map listing isn't claimed, so hours and services can't be updated."
     rank = resolved.get("map_pack_rank")
-    if rank and rank.state == "observed_no":
+    if (
+        rank
+        and rank.state == "observed_no"
+        and rank.source in _CONFIRMED_PROBE_SOURCES
+    ):
         return "You're not in the Map Pack for your service and town."
     return ""
 

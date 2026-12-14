@@ -64,18 +64,37 @@ def _duckdb_query(sql: str, params: list[Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _extract_phone(row: dict[str, Any]) -> str | None:
-    phones = row.get("phones") or []
-    if isinstance(phones, list) and phones:
-        return str(phones[0])
+def _first_value(items: Any) -> str | None:
+    """Pull a URL/phone out of an Overture list field.
+
+    Overture ships these as a list that in some releases contains plain
+    strings, in others contains structs like {"value": "...", "confidence": …}
+    (DuckDB returns structs as dicts). `str(item)` on a struct serialises the
+    whole dict and breaks downstream URL/phone normalisation, so every website
+    silently becomes empty and every draft falsely claims "no website". Walk
+    the list and prefer the first .value / .url entry; fall back to bare
+    strings. This is defensive against future shape drift too.
+    """
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if isinstance(item, dict):
+            v = item.get("value") or item.get("url") or item.get("number")
+            if v:
+                return str(v).strip() or None
+        elif isinstance(item, str):
+            s = item.strip()
+            if s:
+                return s
     return None
+
+
+def _extract_phone(row: dict[str, Any]) -> str | None:
+    return _first_value(row.get("phones"))
 
 
 def _extract_website(row: dict[str, Any]) -> str | None:
-    sites = row.get("websites") or []
-    if isinstance(sites, list) and sites:
-        return str(sites[0])
-    return None
+    return _first_value(row.get("websites"))
 
 
 def _extract_categories(row: dict[str, Any]) -> list[str]:

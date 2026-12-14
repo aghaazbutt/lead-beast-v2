@@ -39,9 +39,16 @@ async def list_campaigns(session: AsyncSession, *, limit: int = 100) -> list[Cam
     for legacy records where SourceRecord.campaign_id wasn't set).
     Scored = distinct businesses with a score_snapshot for this campaign.
     """
+    # Hide system catch-all campaigns ("process-all", "on-demand") from the
+    # operator-facing list — they're only used internally by the global
+    # Process-All and single-business process actions, and their aggregate
+    # stats don't correspond to any real campaign scope.
     campaigns = (
         await session.execute(
-            select(Campaign).order_by(Campaign.created_at.desc()).limit(limit)
+            select(Campaign)
+            .where(Campaign.name.notin_(["process-all", "on-demand"]))
+            .order_by(Campaign.created_at.desc())
+            .limit(limit)
         )
     ).scalars().all()
 
