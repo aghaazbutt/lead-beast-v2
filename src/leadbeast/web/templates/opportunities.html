@@ -2,265 +2,181 @@
 {% block title %}Opportunities — LeadBeast{% endblock %}
 {% block content %}
 
-<!-- Page header with action row (mockup: Opportunities title + subtitle + right action group) -->
-<div class="page-header" style="margin-bottom:1rem;">
-  <div class="flex flex-between flex-center" style="gap:1rem; flex-wrap:wrap;">
-    <div>
-      <h1>Opportunities</h1>
-      <p class="subtitle">Ranked by chance of paying. Backed by score_snapshot.</p>
-    </div>
-    <div class="flex gap-sm" style="flex-wrap:nowrap;">
-      <a class="btn secondary" href="/opportunities.csv">⬇ Export (CSV)</a>
-      <a class="btn danger" href="/alerts">⚠ Panic button</a>
-      <a class="btn" href="/campaigns/new">+ New campaign</a>
-    </div>
+<div class="page-head">
+  <div class="page-head__title">
+    {% if active_campaign_name %}<div class="eyebrow">Campaign: {{ active_campaign_name }}</div>{% endif %}
+    <h1>Opportunities</h1>
+    <div class="tagline">Ranked by chance of paying. The list is built automatically; no approval is needed to see it.</div>
   </div>
-  {% if active_campaign_name %}
-  <div style="margin-top:0.5rem;">
-    <span class="status-pill info" style="max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-block; vertical-align:middle;">
-      Campaign: {{ active_campaign_name }}
-    </span>
-  </div>
-  {% endif %}
-</div>
-
-<!-- Stat cards per v1.4 §7.1 (5 cards) -->
-<div class="stat-row">
-  <div class="stat-card">
-    <label>Found</label>
-    <span class="stat-value" id="sse-biz">{{ stats.found or stats.businesses }}</span>
-  </div>
-  <div class="stat-card">
-    <label>Passed the active & busy check</label>
-    <span class="stat-value">{{ stats.passed_vitality or 0 }}</span>
-  </div>
-  <div class="stat-card">
-    <label>Class A + B</label>
-    <span class="stat-value" id="sse-ab">{{ stats.class_a_b }}</span>
-  </div>
-  <div class="stat-card">
-    <label>Ready for your OK</label>
-    <span class="stat-value" style="color:var(--primary);">{{ stats.ready_for_ok or 0 }}</span>
-  </div>
-  <div class="stat-card">
-    <label>New customers</label>
-    <span class="stat-value">{{ stats.new_customers or 0 }}</span>
+  <div class="page-head__actions">
+    <a class="btn btn--ghost" href="/opportunities.csv{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}{% if active_campaign_id %}&{% else %}?{% endif %}cls={{ active_cls }}{% endif %}">Export this pack</a>
+    <a class="btn btn--danger-link" href="/alerts">Panic button</a>
+    <a class="btn btn--primary" href="/campaigns/new">New campaign</a>
   </div>
 </div>
 
-<!-- Live bar + SSE handler -->
-<div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem;">
-  <div id="sse-bar" style="display:inline-block; padding:0.4rem 0.9rem; border-radius:999px; background:var(--primary-soft); color:var(--primary); font-size:0.78rem;">
-    <span id="sse-dot" style="display:inline-block; width:8px; height:8px; background:#0F6E4F; border-radius:999px; vertical-align:middle; margin-right:6px; animation:pulse 1.5s infinite;"></span>
-    <span id="sse-msg">Connecting live updates…</span>
-    <a href="#" onclick="window.location.reload(); return false;" style="margin-left:0.75rem; font-size:0.78rem;">Reload table</a>
+<div class="stat-grid stat-grid--5">
+  <div class="stat"><div class="stat__label">Found</div><div class="stat__value" id="sse-biz">{{ stats.found or stats.businesses }}</div></div>
+  <div class="stat"><div class="stat__label">Passed the active &amp; busy check</div><div class="stat__value">{{ stats.passed_vitality or 0 }}</div></div>
+  <div class="stat"><div class="stat__label">Class A and B</div><div class="stat__value" id="sse-ab">{{ stats.class_a_b }}</div></div>
+  <div class="stat">
+    <div class="stat__label">Ready for outreach OK</div>
+    <div class="stat__value">{{ stats.ready_for_ok or 0 }}</div>
+    <div class="stat__note">Only the hand-off to EspoCRM needs your OK</div>
   </div>
-  <div id="queue-bar" style="display:none; padding:0.4rem 0.9rem; border-radius:999px; background:#FFF4D6; color:#8A5F17; font-size:0.78rem;">
-    <span id="queue-msg">⚙️ Queue: …</span>
+  <div class="stat">
+    <div class="stat__label">New customers, 30d <span class="pill pill--new">NEW</span></div>
+    <div class="stat__value">{{ stats.new_customers or 0 }}</div>
   </div>
 </div>
-<script>
-(function(){
-  async function poll() {
-    try {
-      const r = await fetch('/api/queue-status');
-      const q = await r.json();
-      const pending = (q.todo||0) + (q.doing||0);
-      const bar = document.getElementById('queue-bar');
-      const msg = document.getElementById('queue-msg');
-      if (pending > 0) {
-        bar.style.display = 'inline-block';
-        msg.textContent = `⚙️ Scoring queue: ${q.doing||0} in flight, ${q.todo||0} waiting · ${q.succeeded||0} done this session`;
-      } else if (q.succeeded && q.succeeded > 0) {
-        bar.style.display = 'inline-block';
-        bar.style.background = '#D4EDE1';
-        bar.style.color = '#0F6E4F';
-        msg.textContent = `✓ Queue drained — ${q.succeeded} jobs completed`;
-      }
-    } catch (e) {}
-  }
-  poll();
-  setInterval(poll, 4000);
-})();
-</script>
-<style>@keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.3 } }</style>
 
-<script>
-(function(){
-  const url = '/events/opportunities{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}';
-  const es = new EventSource(url);
-  let prevScored = {{ stats.scored }};
-  es.onopen = () => document.getElementById('sse-msg').textContent = 'Live · updating every 3s';
-  es.onerror = () => {
-    document.getElementById('sse-msg').textContent = 'Reconnecting…';
-    document.getElementById('sse-dot').style.background = '#8A5F17';
-  };
-  es.onmessage = (ev) => {
-    try {
-      const d = JSON.parse(ev.data);
-      if (!d.stats) return;
-      document.getElementById('sse-biz').textContent = d.stats.businesses;
-      document.getElementById('sse-scored').textContent = d.stats.scored;
-      document.getElementById('sse-ab').textContent = d.stats.class_a_b;
-      if (d.stats.scored !== prevScored) {
-        const diff = d.stats.scored - prevScored;
-        document.getElementById('sse-msg').innerHTML =
-          `Live · ${diff > 0 ? '+' : ''}${diff} newly scored · <a href="#" onclick="window.location.reload(); return false;" style="font-weight:600;">Reload to see them</a>`;
-        prevScored = d.stats.scored;
-      }
-    } catch (e) {}
-  };
-  setTimeout(() => es.close(), 115000);
-})();
-</script>
+<div class="live-progress" id="live-progress">
+  <div class="live-progress__head">
+    <div><strong id="sse-msg">Connecting live updates…</strong> <span class="hint" id="queue-msg"></span></div>
+    <a href="#" onclick="window.location.reload(); return false;" class="hint">Reload table</a>
+  </div>
+  <div class="live-progress__bar"><span id="progress-fill"></span></div>
+</div>
 
 {% if latest_banner and not active_campaign_id %}
-<div class="card card-accent flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
-  <div>
-    <h2 class="mt-0" style="margin-bottom:0.25rem;">Latest campaign: {{ latest_banner.name }}</h2>
-    <p class="muted mt-0" style="margin-bottom:0;">
-      {{ latest_banner.count }} business{{ 'es' if latest_banner.count != 1 else '' }} scored in {{ latest_banner.area }}.
-      Not seeing them below? They may be mixed with older leads. Filter to this campaign.
-    </p>
+<div class="card--outlined-blue">
+  <div class="flex-between">
+    <div>
+      <div class="card__title">Latest campaign: {{ latest_banner.name }}</div>
+      <div class="hint">{{ latest_banner.count }} business{{ 'es' if latest_banner.count != 1 else '' }} scored in {{ latest_banner.area }}. Not seeing them below? Filter to this campaign.</div>
+    </div>
+    <a class="btn btn--primary" href="/opportunities?campaign={{ latest_banner.id }}">Show only this campaign</a>
   </div>
-  <a class="btn" href="/opportunities?campaign={{ latest_banner.id }}">Show only this campaign →</a>
 </div>
 {% endif %}
 
 {% if unprocessed and unprocessed > 0 %}
-<div class="card card-accent flex flex-between flex-center" style="flex-wrap:wrap; gap:1rem;">
-  <div>
-    <h2 class="mt-0">{{ unprocessed }} businesses waiting to be processed</h2>
-    <p class="muted mt-0" style="margin-bottom:0;">
-      They've been discovered but need the ~25 detectors to run before they can be scored and ranked.
-    </p>
-  </div>
-  <div class="flex gap-sm" style="flex-wrap:wrap;">
-    {% if active_campaign_id %}
-    <form method="post" action="/campaigns/{{ active_campaign_id }}/process-all" style="margin:0;">
-      <button class="btn" type="submit">⚙️ Process this campaign</button>
-    </form>
-    {% endif %}
-    <form method="post" action="/campaigns/process-all" style="margin:0;">
-      <button class="btn secondary" type="submit">⚙️ Process all {{ unprocessed }} (global)</button>
-    </form>
+<div class="card--outlined-blue">
+  <div class="flex-between">
+    <div>
+      <div class="card__title">{{ unprocessed }} businesses waiting to be processed</div>
+      <div class="hint">They've been discovered but need the detectors to run before they can be scored and ranked.</div>
+    </div>
+    <div class="row">
+      {% if active_campaign_id %}
+      <form method="post" action="/campaigns/{{ active_campaign_id }}/process-all" style="margin:0;">
+        <button class="btn btn--primary" type="submit">Process this campaign</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/campaigns/process-all" style="margin:0;">
+        <button class="btn btn--ghost" type="submit">Process all {{ unprocessed }} (global)</button>
+      </form>
+    </div>
   </div>
 </div>
 {% endif %}
 
-<!-- Class filter chips (All / A / B / C / Review) matching mockup -->
-<div class="card" style="padding:1rem 1.25rem;">
-  <div class="flex flex-between flex-center gap-md" style="flex-wrap:wrap;">
-    <div class="chip-row">
-      <a class="chip {% if not active_cls and not only_hidden %}active{% endif %}"
-         href="/opportunities{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}">All</a>
-      <a class="chip {% if active_cls == 'A' %}active{% endif %}"
-         href="/opportunities?cls=A{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class A</a>
-      <a class="chip {% if active_cls == 'B' %}active{% endif %}"
-         href="/opportunities?cls=B{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class B</a>
-      <a class="chip {% if active_cls == 'C' %}active{% endif %}"
-         href="/opportunities?cls=C{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class C</a>
-      <a class="chip {% if active_cls == 'D' %}active{% endif %}"
-         href="/opportunities?cls=D{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class D</a>
-      <a class="chip {% if active_cls == 'R' %}active{% endif %}"
-         href="/opportunities?cls=R{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class R</a>
-      <a class="chip {% if only_hidden %}active{% endif %}"
-         href="/opportunities?view=hidden">Hidden ({{ stats.hidden_count or 0 }})</a>
-    </div>
-    <form method="get" action="/opportunities" class="flex gap-sm" style="align-items:center;">
-      <select name="campaign" style="padding:0.4rem 0.7rem; min-width:200px;">
+<div class="flex-between">
+  <div class="tab-row">
+    <a class="chip {% if not active_cls and not only_hidden %}is-active{% endif %}" href="/opportunities{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}">All</a>
+    <a class="chip {% if active_cls == 'A' %}is-active{% endif %}" href="/opportunities?cls=A{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class A</a>
+    <a class="chip {% if active_cls == 'B' %}is-active{% endif %}" href="/opportunities?cls=B{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class B</a>
+    <a class="chip {% if active_cls == 'C' %}is-active{% endif %}" href="/opportunities?cls=C{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class C</a>
+    <a class="chip {% if active_cls == 'D' %}is-active{% endif %}" href="/opportunities?cls=D{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class D</a>
+    <a class="chip {% if active_cls == 'R' %}is-active{% endif %}" href="/opportunities?cls=R{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}">Class R</a>
+    <a class="chip {% if only_hidden %}is-active{% endif %}" href="/opportunities?view=hidden">Hidden ({{ stats.hidden_count or 0 }})</a>
+  </div>
+  <div class="row">
+    <span class="hint">Scoring: lb-score-1.1</span>
+    <button type="button" class="btn btn--ghost btn--sm" data-toggle-target="#how-scoring-works" data-open-label="How scoring works" data-close-label="Close">How scoring works</button>
+    <button type="button" class="btn btn--ghost btn--sm" data-toggle-target="#run-summary" data-open-label="Run summary" data-close-label="Close run summary">Run summary</button>
+    <form method="get" action="/opportunities" class="row" style="gap:6px;">
+      <select name="campaign" style="padding:6px 8px; min-width:200px;">
         <option value="">All campaigns</option>
         {% for c in campaigns_for_dropdown %}
-        <option value="{{ c.id }}" {% if c.id == active_campaign_id %}selected{% endif %}>
-          {{ c.name }}{% if c.area %} — {{ c.area }}{% endif %}
-        </option>
+        <option value="{{ c.id }}" {% if c.id == active_campaign_id %}selected{% endif %}>{{ c.name }}{% if c.area %} — {{ c.area }}{% endif %}</option>
         {% endfor %}
       </select>
       {% if active_cls %}<input type="hidden" name="cls" value="{{ active_cls }}">{% endif %}
-      <button class="btn secondary" type="submit" style="padding:0.4rem 0.9rem;">Apply</button>
+      <button class="btn btn--sm" type="submit">Apply</button>
     </form>
   </div>
 </div>
 
-{% if rows %}
-<div class="card" style="padding:0;">
-  <table class="data">
-    <thead>
-      {% macro sort_link(col, label, extra_style='') %}
-        {% set desc = col + '_desc' %}
-        {% set asc = col + '_asc' %}
-        {% set next_sort = asc if active_sort == desc else desc %}
-        {% set arrow = ' ↓' if active_sort == desc else (' ↑' if active_sort == asc else '') %}
-        <a href="?sort={{ next_sort }}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}"
-           style="color:inherit; text-decoration:none; {{ extra_style }}">{{ label }}{{ arrow }}</a>
-      {% endmacro %}
-      <tr>
-        <th style="padding-left:1.25rem;">{{ sort_link('name', 'Business') }}</th>
-        <th>{{ sort_link('cls', 'Class') }}</th>
-        <th>{{ sort_link('score', 'Score') }}</th>
-        <th>Gap and offer</th>
-        <th>Status</th>
-        <th style="padding-right:1.25rem;">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for r in rows %}
-      <tr>
-        <td style="padding-left:1.25rem;">
-          <strong><a href="/business/{{ r.business_id }}">{{ r.name }}</a></strong><br>
-          <small class="muted">{{ r.trade or "—" }} · {{ r.size_band }}</small>
-        </td>
-        <td><span class="badge badge-class-{{ r.cls.lower() }}">{{ r.cls }}</span></td>
-        <td><span class="num" style="font-size:1rem;">{{ "%.1f"|format(r.total) }}</span></td>
-        <td style="max-width:280px;">{{ r.gap_summary }}</td>
-        <td>
-          {% if r.status == 'needs_review' %}<span class="status-pill warn">Review required</span>
-          {% elif r.status == 'approved' %}<span class="status-pill ok">Ready to approve</span>
-          {% elif r.status == 'contacted' %}<span class="status-pill info">Contacted</span>
-          {% elif r.status == 'rejected' %}<span class="status-pill alert">Rejected</span>
-          {% elif r.status == 'won' %}<span class="status-pill ok">Won</span>
-          {% else %}<span class="status-pill">{{ r.status }}</span>{% endif %}
-        </td>
-        <td style="padding-right:1.25rem;">
-          <div class="flex gap-sm" style="flex-wrap:wrap; align-items:center;">
-            <a class="btn secondary" href="/business/{{ r.business_id }}"
-               style="padding:4px 10px; font-size:0.78rem;">Open</a>
-            {% if only_hidden %}
-              <form method="post" action="/opportunities/{{ r.business_id }}/restore" style="display:inline;">
-                <button class="btn" type="submit" style="padding:4px 10px; font-size:0.78rem;">Restore</button>
-              </form>
-            {% else %}
-              <details style="position:relative;">
-                <summary style="cursor:pointer; font-size:0.78rem; color:var(--text-muted);">Hide…</summary>
-                <div style="position:absolute; right:0; top:1.5rem; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); box-shadow:var(--shadow-md); padding:0.5rem; min-width:170px; z-index:100;">
-                  {% for reason, label in [('not_a_fit','Not a fit'),('already_client','Already a client'),('duplicate','Duplicate')] %}
-                  <form method="post" action="/opportunities/{{ r.business_id }}/hide" style="margin:0;">
-                    <input type="hidden" name="reason" value="{{ reason }}">
-                    <button class="btn secondary" type="submit" style="width:100%; padding:4px 8px; font-size:0.78rem; margin-bottom:2px; text-align:left;">{{ label }}</button>
-                  </form>
-                  {% endfor %}
-                </div>
-              </details>
-            {% endif %}
-          </div>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div id="how-scoring-works" class="card--outlined-blue" hidden>
+  <div class="card__title">How the score works <span class="sub">· lb-score-1.1, starting values you can tune later</span></div>
+  <div class="hint" style="font-size:13px; color:var(--text);"><strong>1. Gates first.</strong> Closed, a chain, on the do-not-contact list, outside the campaign, rating 3.5 or lower, over 25 people, or no way to contact: class R, no score. A client is skipped only when "skip clients" is on.</div>
+  <div class="hint" style="font-size:13px; color:var(--text);"><strong>2. Four parts, 100 points.</strong> Need 40, Ability 30, Timing 10, Reach 20.</div>
+  <div class="hint" style="font-size:13px; color:var(--text);"><strong>3. Only what we checked counts.</strong> Unchecked facts lower coverage, never the score.</div>
+  <div class="hint" style="font-size:13px; color:var(--text);"><strong>4. Classes.</strong> A: 70+, coverage 60%+, strong Need. B: 50–69. C: under 50. R: gate failed.</div>
 </div>
-<!-- Pager -->
+
+<div id="run-summary" class="card--outlined-blue" hidden>
+  <div class="card__title">Run summary <span class="sub">· Information only. Scoring runs by itself.</span></div>
+  <div class="data-table">
+    <div class="data-table__head" style="grid-template-columns: 1.6fr 1.4fr 1fr;">
+      <div>Work item</div><div>Estimate</div><div>Basis</div>
+    </div>
+    <div class="data-table__row" style="grid-template-columns: 1.6fr 1.4fr 1fr;"><div>Data-source charges</div><strong>$0.00</strong><div class="hint">Free sources. Paid sources Off</div></div>
+    <div class="data-table__row" style="grid-template-columns: 1.6fr 1.4fr 1fr;"><div>AI writing (reports, drafts)</div><strong>self-hosted model</strong><div class="hint">Own machine</div></div>
+    <div class="data-table__row" style="grid-template-columns: 1.6fr 1.4fr 1fr;"><div>Compute and crawl</div><strong>~{{ stats.found or 0 }} site checks</strong><div class="hint">Worker time</div></div>
+  </div>
+  <div class="hint"><strong style="color:var(--success);">Nothing to approve.</strong> With free sources the run starts by itself. Records that fail a gate are listed as class R.</div>
+</div>
+
+{% if rows %}
+<div class="data-table data-table--scroll">
+  <div class="data-table__inner">
+    <div class="data-table__head" style="grid-template-columns: 1fr 70px 100px 1fr 150px 180px;">
+      <div>Business</div><div>Class</div><div>Score</div><div>Gap and offer</div><div>Status</div><div>Actions</div>
+    </div>
+    {% for r in rows %}
+    <div class="data-table__row" style="grid-template-columns: 1fr 70px 100px 1fr 150px 180px;">
+      <div>
+        <div style="font-weight:600;"><a href="/business/{{ r.business_id }}">{{ r.name }}</a></div>
+        <div class="hint">{{ r.trade or "—" }} · {{ r.size_band }}</div>
+      </div>
+      <div><span class="badge-class {{ r.cls.lower() }}">{{ r.cls }}</span></div>
+      <div style="font-weight:700;">{{ "%.1f"|format(r.total) }} / 100</div>
+      <div style="font-size:12px; line-height:1.4;">{{ r.gap_summary }}</div>
+      <div>
+        {% if r.status == 'needs_review' %}<span class="status-pill inactive">Review required</span>
+        {% elif r.status == 'approved' %}<span class="status-pill active">Ready to approve</span>
+        {% elif r.status == 'contacted' %}<span class="status-pill new">Contacted</span>
+        {% elif r.status == 'rejected' %}<span class="status-pill none">Rejected</span>
+        {% elif r.status == 'won' %}<span class="status-pill active">Won</span>
+        {% else %}<span class="status-pill none">{{ r.status }}</span>{% endif %}
+      </div>
+      <div class="row" style="gap:6px;">
+        <a class="btn btn--sm" href="/business/{{ r.business_id }}">Open</a>
+        {% if only_hidden %}
+          <form method="post" action="/opportunities/{{ r.business_id }}/restore" style="margin:0;">
+            <button class="btn btn--sm btn--primary" type="submit">Restore</button>
+          </form>
+        {% else %}
+          <details style="position:relative;">
+            <summary style="cursor:pointer; font-size:12px; color:var(--text-muted); list-style:none;">Hide…</summary>
+            <div style="position:absolute; right:0; top:1.5rem; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow-md); padding:6px; min-width:180px; z-index:20; display:flex; flex-direction:column; gap:2px;">
+              {% for reason, label in [('not_a_fit','Not a fit'),('already_client','Already a client'),('duplicate','Duplicate')] %}
+              <form method="post" action="/opportunities/{{ r.business_id }}/hide" style="margin:0;">
+                <input type="hidden" name="reason" value="{{ reason }}">
+                <button class="btn btn--sm" type="submit" style="width:100%; justify-content:flex-start;">{{ label }}</button>
+              </form>
+              {% endfor %}
+            </div>
+          </details>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+    <div class="data-table__footer">Plain-language classes: A Priority, B Develop, C Monitor, D Low-priority, R Review or not a fit.</div>
+  </div>
+</div>
+
 {% if total and total > 0 %}
-<div class="card flex flex-between flex-center" style="padding:0.75rem 1.25rem; margin-top:0;">
-  <span class="muted" style="font-size:0.85rem;">
-    Page {{ page }} of {{ total_pages }} · showing {{ rows|length }} of {{ total }}
-  </span>
-  <div class="flex gap-sm">
+<div class="flex-between">
+  <span class="hint">Page {{ page }} of {{ total_pages }} · showing {{ rows|length }} of {{ total }}</span>
+  <div class="row" style="gap:6px;">
     {% if page > 1 %}
-    <a class="btn secondary" href="?page={{ page - 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}" style="padding:4px 12px; font-size:0.82rem;">← Previous</a>
+    <a class="btn btn--sm" href="?page={{ page - 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}">← Previous</a>
     {% endif %}
     {% if has_next_page %}
-    <a class="btn secondary" href="?page={{ page + 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}" style="padding:4px 12px; font-size:0.82rem;">Next →</a>
+    <a class="btn btn--sm" href="?page={{ page + 1 }}{% if active_sort %}&sort={{ active_sort }}{% endif %}{% if active_campaign_id %}&campaign={{ active_campaign_id }}{% endif %}{% if active_cls %}&cls={{ active_cls }}{% endif %}">Next →</a>
     {% endif %}
   </div>
 </div>
@@ -268,62 +184,92 @@
 
 {% else %}
 {% if pending and pending|length > 0 %}
-<div class="card" style="padding:0;">
-  <div style="padding:0.75rem 1.25rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-    <div>
-      <strong>Discovered</strong>
-      <span class="muted" style="margin-left:0.5rem;">{{ pending|length }} business{{ 'es' if pending|length != 1 else '' }} — scoring in progress</span>
-    </div>
-    <span class="status-pill info">scoring…</span>
+<div class="data-table">
+  <div class="flex-between" style="padding:12px 14px; border-bottom:1px solid var(--border);">
+    <div><strong>Discovered</strong> <span class="hint">{{ pending|length }} business{{ 'es' if pending|length != 1 else '' }} — scoring in progress</span></div>
+    <span class="status-pill new">scoring…</span>
   </div>
-  <table class="data">
-    <thead>
-      <tr>
-        <th style="padding-left:1.25rem;">Business</th>
-        <th>Trade</th>
-        <th>Phone</th>
-        <th>Source</th>
-        <th style="padding-right:1.25rem;">Status</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for p in pending %}
-      <tr>
-        <td style="padding-left:1.25rem;">
-          <strong><a href="/business/{{ p.business_id }}">{{ p.name }}</a></strong><br>
-          <small class="muted">{{ p.size_band }}</small>
-        </td>
-        <td>{{ p.trade or "—" }}</td>
-        <td>{{ p.phone or "—" }}</td>
-        <td><small class="muted">{{ p.source }}</small></td>
-        <td style="padding-right:1.25rem;"><span class="status-pill">Pending score</span></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="data-table__head" style="grid-template-columns: 1fr 160px 160px 200px 140px;">
+    <div>Business</div><div>Trade</div><div>Phone</div><div>Source</div><div>Status</div>
+  </div>
+  {% for p in pending %}
+  <div class="data-table__row" style="grid-template-columns: 1fr 160px 160px 200px 140px;">
+    <div>
+      <div style="font-weight:600;"><a href="/business/{{ p.business_id }}">{{ p.name }}</a></div>
+      <div class="hint">{{ p.size_band }}</div>
+    </div>
+    <div>{{ p.trade or "—" }}</div>
+    <div>{{ p.phone or "—" }}</div>
+    <div class="hint">{{ p.source }}</div>
+    <div><span class="status-pill none">Pending score</span></div>
+  </div>
+  {% endfor %}
 </div>
 {% else %}
-<div class="card" style="text-align:center; padding:3rem 1rem;">
+<div class="card" style="text-align:center; padding:48px 20px;">
   {% if active_campaign_id and active_cls %}
-  <h2 class="mt-0">No Class {{ active_cls }} leads in this campaign yet</h2>
-  <p class="muted">
-    This campaign has leads in other classes. Try the chips above —
-    <a href="/opportunities?campaign={{ active_campaign_id }}&cls=C">Class C</a> ·
-    <a href="/opportunities?campaign={{ active_campaign_id }}&cls=D">Class D</a> ·
-    <a href="/opportunities?campaign={{ active_campaign_id }}">All</a>
-  </p>
+  <h2>No Class {{ active_cls }} leads in this campaign yet</h2>
+  <div class="hint mt-8">This campaign has leads in other classes. Try <a href="/opportunities?campaign={{ active_campaign_id }}&cls=C">Class C</a> · <a href="/opportunities?campaign={{ active_campaign_id }}&cls=D">Class D</a> · <a href="/opportunities?campaign={{ active_campaign_id }}">All</a></div>
   {% elif active_campaign_id %}
-  <h2 class="mt-0">Campaign not ready yet</h2>
-  <p class="muted">Discovery may still be running. Try the <a href="/opportunities?campaign={{ active_campaign_id }}&cls=D">Class D</a> or <a href="/opportunities?campaign={{ active_campaign_id }}&cls=C">Class C</a> view, or reload in a minute.</p>
+  <h2>Campaign not ready yet</h2>
+  <div class="hint mt-8">Discovery may still be running. Try <a href="/opportunities?campaign={{ active_campaign_id }}&cls=D">Class D</a> or reload in a minute.</div>
   {% else %}
-  <h2 class="mt-0">No scored businesses yet</h2>
-  <p class="muted">Start by discovering businesses in a city — pick a trade and a location, and LeadBeast does the rest.</p>
-  <p class="mt-md">
-    <a class="btn" href="/campaigns/new">🔍 Start a campaign</a>
-    <a class="btn secondary" href="/map" style="margin-left:0.5rem;">Open the map</a>
-  </p>
+  <h2>No scored businesses yet</h2>
+  <div class="hint mt-8">Start by discovering businesses in a city — pick a trade and a location, and LeadBeast does the rest.</div>
+  <div class="row mt-12" style="justify-content:center;">
+    <a class="btn btn--primary" href="/campaigns/new">Start a campaign</a>
+    <a class="btn" href="/map">Open the map</a>
+  </div>
   {% endif %}
 </div>
 {% endif %}
 {% endif %}
+
+<script>
+(function(){
+  async function pollQueue() {
+    try {
+      const r = await fetch('/api/queue-status');
+      const q = await r.json();
+      const pending = (q.todo||0) + (q.doing||0);
+      const msg = document.getElementById('queue-msg');
+      if (pending > 0) {
+        msg.textContent = `· Queue: ${q.doing||0} in flight, ${q.todo||0} waiting · ${q.succeeded||0} done this session`;
+      } else if (q.succeeded && q.succeeded > 0) {
+        msg.textContent = `· Queue drained — ${q.succeeded} jobs completed`;
+      }
+    } catch (e) {}
+  }
+  pollQueue();
+  setInterval(pollQueue, 4000);
+
+  const url = '/events/opportunities{% if active_campaign_id %}?campaign={{ active_campaign_id }}{% endif %}';
+  const es = new EventSource(url);
+  let prevScored = {{ stats.scored }};
+  const msgEl = document.getElementById('sse-msg');
+  const fill = document.getElementById('progress-fill');
+  const bizEl = document.getElementById('sse-biz');
+  const abEl = document.getElementById('sse-ab');
+  es.onopen = () => { msgEl.textContent = 'Live · updating every 3s'; };
+  es.onerror = () => { msgEl.textContent = 'Reconnecting…'; };
+  es.onmessage = (ev) => {
+    try {
+      const d = JSON.parse(ev.data);
+      if (!d.stats) return;
+      if (bizEl) bizEl.textContent = d.stats.businesses;
+      if (abEl) abEl.textContent = d.stats.class_a_b;
+      if (d.stats.scored !== prevScored) {
+        const diff = d.stats.scored - prevScored;
+        msgEl.innerHTML = `Live · ${diff > 0 ? '+' : ''}${diff} newly scored · <a href="#" onclick="window.location.reload(); return false;" style="font-weight:600;">Reload to see them</a>`;
+        prevScored = d.stats.scored;
+      }
+      if (d.stats.businesses && d.stats.scored != null && fill) {
+        const pct = Math.min(100, Math.round((d.stats.scored / Math.max(1, d.stats.businesses)) * 100));
+        fill.style.width = pct + '%';
+      }
+    } catch (e) {}
+  };
+  setTimeout(() => es.close(), 115000);
+})();
+</script>
 {% endblock %}

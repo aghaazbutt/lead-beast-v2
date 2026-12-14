@@ -6,54 +6,48 @@
   <title>{% block title %}LeadBeast{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', path='/css/leadbeast.css') }}">
   <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
+  <script src="{{ url_for('static', path='/js/ui.js') }}" defer></script>
+  {% block head_extra %}{% endblock %}
 </head>
 <body>
+  {% set _p = request.url.path if request else '' %}
   <aside class="sidebar">
-    <a href="/" class="brand" style="text-decoration:none;">
-      <span class="brand-icon">🦅</span>
-      <span class="brand-name">LeadBeast</span>
+    <a href="/" class="brand">LeadBeast</a>
+
+    <div class="nav-group-label">Set up</div>
+    <a href="/campaigns/new" class="nav-link {% if _p == '/campaigns/new' %}is-active{% endif %}">Campaign Studio</a>
+    <a href="/campaigns" class="nav-link nav-link--secondary {% if _p == '/campaigns' or (_p.startswith('/campaigns/') and _p != '/campaigns/new') %}is-active{% endif %}">All campaigns</a>
+    <a href="/skill-profiles" class="nav-link nav-link--secondary {% if _p.startswith('/skill-profiles') %}is-active{% endif %}">Skill profiles</a>
+    <a href="/prospects" class="nav-link nav-link--secondary {% if _p.startswith('/prospects') %}is-active{% endif %}">Import CSV</a>
+
+    <div class="nav-group-label">Find and judge</div>
+    <a href="/opportunities" class="nav-link {% if _p.startswith('/opportunities') %}is-active{% endif %}">Opportunities</a>
+    <a href="/business/latest" class="nav-link {% if _p.startswith('/business') %}is-active{% endif %}">Business 360</a>
+    <a href="/map" class="nav-link nav-link--secondary {% if _p.startswith('/map') %}is-active{% endif %}">Map targeting</a>
+
+    <div class="nav-group-label">Reach and win</div>
+    <a href="/dialer" class="nav-link {% if _p.startswith('/dialer') %}is-active{% endif %}">
+      Dialer Board <span class="nav-pill">New</span>
+    </a>
+    <a href="/customers" class="nav-link {% if _p.startswith('/customers') or _p.startswith('/clients') %}is-active{% endif %}">
+      Clients <span class="nav-pill">New</span>
     </a>
 
-    <nav style="display:flex; flex-direction:column; gap:0.1rem;">
-      {% set _p = request.url.path if request else '' %}
+    <div class="nav-group-label">Panic</div>
+    <a href="/alerts" class="nav-link {% if _p.startswith('/alerts') or _p.startswith('/watches') %}is-active{% endif %}">
+      Panic Alerts
+      <span class="nav-pill nav-pill--count" id="alert-badge" hx-get="/alerts/count" hx-trigger="load, every 30s" hx-swap="innerHTML">0</span>
+    </a>
 
-      <div class="section-label">Set up</div>
-      <a href="/campaigns/new" class="nav-link {% if _p == '/campaigns/new' %}active{% endif %}">Campaign Studio</a>
-      <a href="/campaigns" class="nav-link {% if _p == '/campaigns' or (_p.startswith('/campaigns/') and _p != '/campaigns/new') %}active{% endif %}">All campaigns</a>
-      <a href="/skill-profiles" class="nav-link {% if _p.startswith('/skill-profiles') %}active{% endif %}">Skill profiles</a>
-      <a href="/prospects" class="nav-link {% if _p.startswith('/prospects') %}active{% endif %}">Import CSV</a>
+    <div class="nav-group-label">Protect and run</div>
+    <a href="/sources" class="nav-link {% if _p.startswith('/sources') %}is-active{% endif %}">Sources and health</a>
+    <a href="/research" class="nav-link nav-link--secondary {% if _p.startswith('/research') %}is-active{% endif %}">Research tasks</a>
+    <a href="/market" class="nav-link nav-link--secondary {% if _p.startswith('/market') %}is-active{% endif %}">Market and learning</a>
 
-      <div class="section-label">Find and judge</div>
-      <a href="/opportunities" class="nav-link {% if _p.startswith('/opportunities') %}active{% endif %}">Opportunities</a>
-      <a href="/business/latest" class="nav-link {% if _p.startswith('/business') %}active{% endif %}">Business 360</a>
-      <a href="/map" class="nav-link {% if _p.startswith('/map') %}active{% endif %}">Map targeting</a>
-
-      <div class="section-label">Reach and win</div>
-      <a href="/dialer" class="nav-link {% if _p.startswith('/dialer') %}active{% endif %}">Dialer Board</a>
-      <a href="/opportunities?view=reports" class="nav-link {% if _p.startswith('/report') %}active{% endif %}">Visibility reports</a>
-      <a href="/customers" class="nav-link {% if _p.startswith('/customers') %}active{% endif %}">Clients</a>
-
-      <div class="section-label">Learn</div>
-      <a href="/market" class="nav-link {% if _p.startswith('/market') %}active{% endif %}">Market and learning</a>
-
-      <div class="section-label">Panic</div>
-      <a href="/alerts" class="nav-link {% if _p.startswith('/alerts') or _p.startswith('/watches') %}active{% endif %}">
-        Panic Alerts
-        <span class="badge badge-count" id="alert-badge" hx-get="/alerts/count" hx-trigger="load, every 30s" hx-swap="innerHTML">0</span>
-      </a>
-
-      <div class="section-label">Protect and run</div>
-      <a href="/sources" class="nav-link {% if _p.startswith('/sources') %}active{% endif %}">Sources and health</a>
-      <a href="/research" class="nav-link {% if _p.startswith('/research') %}active{% endif %}">Research tasks</a>
-    </nav>
-
-    <div class="sidebar-pack">
-      <div class="pack-title">Visibility Gap pack</div>
-      <div class="pack-meta">Offer: audit and fix plan, 1 to 25 people</div>
-    </div>
+    <div class="sidebar-footer">Free sources by default.<br>Paid sources optional.</div>
   </aside>
 
   <main class="content">

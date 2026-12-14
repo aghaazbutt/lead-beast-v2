@@ -2,418 +2,373 @@
 {% block title %}{{ business.canonical_name if business else "Business 360" }} — LeadBeast{% endblock %}
 {% block content %}
 
-{% if business %}
-<!-- Mockup-style header: back link, business name + class pill, score block on right -->
-<div class="page-header">
-  <a href="/opportunities" class="muted" style="font-size:0.88rem;">&larr; Back to Opportunities</a>
-  <div class="flex flex-between" style="align-items:flex-start; gap:1rem; margin-top:0.5rem; flex-wrap:wrap;">
-    <div style="flex:1 1 60%;">
-      <h1 style="margin:0;">
-        {{ business.canonical_name }}
-        {% if snapshot %}
-        <span class="badge badge-class-{{ snapshot.cls.lower() }}" style="vertical-align:middle; margin-left:4px; font-size:0.72rem;">Class {{ snapshot.cls }}</span>
-        {% if snapshot.gap_types %}
-        <span class="status-pill" style="vertical-align:middle; margin-left:4px;">{{ snapshot.gap_types[0]|replace('_', ' ')|title }}</span>
-        {% endif %}
-        {% endif %}
-      </h1>
-      <p class="subtitle">
-        {% if business.address and business.address.city %}{{ business.address.city }}{% if business.address.state %}, {{ business.address.state }}{% endif %}{% endif %}
-        {% if business.size_band and business.size_band != 'unknown' %} · {{ business.size_band|replace('_', ' ') }} people{% endif %}
-        {% if operating_style %} · {{ operating_style|replace('_', '-') }} operator{% endif %}
-      </p>
-    </div>
-    {% if snapshot %}
-    <div class="flex flex-center gap-md" style="flex-wrap:wrap; justify-content:flex-end;">
-      <div style="text-align:center;">
-        <div class="muted" style="font-size:0.72rem; text-transform:uppercase; letter-spacing:0.05em;">Score</div>
-        <div class="num" style="font-size:2.5rem; line-height:1; color:var(--primary);">{{ "%.0f"|format(snapshot.total) }}</div>
-      </div>
-      <div style="text-align:center;">
-        <div class="muted" style="font-size:0.72rem; text-transform:uppercase; letter-spacing:0.05em;">Confidence</div>
-        <div class="num" style="font-size:1.25rem;">{{ snapshot.confidence|title }}</div>
-      </div>
-      <div style="text-align:center;">
-        <div class="muted" style="font-size:0.72rem; text-transform:uppercase; letter-spacing:0.05em;">Coverage</div>
-        <div class="num" style="font-size:1.25rem;">
-          {% set avg_cov = ((snapshot.coverage.need or 0) + (snapshot.coverage.ability or 0) + (snapshot.coverage.timing or 0) + (snapshot.coverage.reach or 0)) / 4 if snapshot.coverage else 0 %}
-          {{ "%.0f"|format(avg_cov * 100) }}%
-        </div>
-      </div>
-      <div class="flex gap-sm" style="align-items:center;">
-        {% if business.phone_e164 %}
-          {% if snapshot.cls in ['A', 'B', 'review'] %}
-          <a class="btn" href="/dialer#biz-{{ business_id }}" style="font-size:0.82rem;">📞 Open in dialer</a>
-          {% else %}
-          <a class="btn secondary" href="/dialer?include_lower=on#biz-{{ business_id }}" style="font-size:0.82rem;">📞 Open in dialer</a>
-          {% endif %}
-        {% endif %}
-        <a class="btn secondary" href="/business/{{ business_id }}/report?format=pdf" style="font-size:0.82rem;">Download PDF</a>
-        <a class="btn secondary" href="/opportunities.csv" style="font-size:0.82rem;">Download CSV</a>
-        <form method="post" action="/business/{{ business_id }}/process" style="display:inline; margin:0;">
-          <button class="btn secondary" type="submit" style="font-size:0.82rem;" title="Re-run all detectors and regenerate the score">🔄 Re-process</button>
-        </form>
-      </div>
-    </div>
-    {% endif %}
+{% if not business %}
+<div class="page-head">
+  <div class="page-head__title">
+    <a class="hint" href="/opportunities">← Back to Opportunities</a>
+    <h1>
+      {% if empty_reason == 'no_businesses' %}No businesses yet
+      {% elif empty_reason == 'bad_id' %}Not a valid business
+      {% else %}Business not found{% endif %}
+    </h1>
+    {% if empty_reason != 'no_businesses' %}<div class="tagline">ID <code>{{ business_id }}</code></div>{% endif %}
   </div>
+</div>
+<div class="card" style="text-align:center; padding:48px 20px;">
+  {% if empty_reason == 'no_businesses' %}
+  <h2>Nothing in the database yet</h2>
+  <div class="hint mt-8">Run a campaign to discover real businesses, then come back here.</div>
+  <div class="row mt-12" style="justify-content:center;">
+    <a class="btn btn--primary" href="/campaigns/new">Start a campaign</a>
+    <a class="btn" href="/map">Open the map</a>
+  </div>
+  {% elif empty_reason == 'bad_id' %}
+  <div class="hint">Try <a href="/opportunities">Opportunities</a> or <a href="/business/latest">/business/latest</a>.</div>
+  {% else %}
+  <div class="hint">That business id doesn't match anything in the database.</div>
+  <div class="mt-12"><a class="btn" href="/opportunities">Back to Opportunities</a></div>
+  {% endif %}
 </div>
 {% else %}
-<div class="page-header">
-  <a href="/opportunities" class="muted">&larr; Back to Opportunities</a>
-  <h1>
-    {% if empty_reason == 'no_businesses' %}No businesses yet
-    {% elif empty_reason == 'bad_id' %}Not a valid business
-    {% else %}Business not found{% endif %}
-  </h1>
-  {% if empty_reason != 'no_businesses' %}
-  <p class="subtitle">ID <code>{{ business_id }}</code></p>
-  {% endif %}
-</div>
-<div class="card" style="text-align:center; padding:3rem 1rem;">
-  {% if empty_reason == 'no_businesses' %}
-    <h2 class="mt-0">Nothing in the database yet</h2>
-    <p class="muted">Run a campaign to discover real businesses, then come back here to see the Business 360 view.</p>
-    <p class="mt-md">
-      <a class="btn" href="/campaigns/new">🔍 Start a campaign</a>
-      <a class="btn secondary" href="/map" style="margin-left:0.5rem;">Open the map</a>
-    </p>
-  {% elif empty_reason == 'bad_id' %}
-    <p class="muted">Try <a href="/opportunities">Opportunities</a> or <a href="/business/latest">/business/latest</a>.</p>
-  {% else %}
-    <p class="muted">That business id doesn't match anything in the database.</p>
-    <p class="mt-md"><a class="btn secondary" href="/opportunities">Back to Opportunities</a></p>
-  {% endif %}
-</div>
-{% endif %}
 
-{% if business and not snapshot %}
-<div class="card card-accent" style="text-align:center; padding:2.5rem 1rem;">
-  <h2 class="mt-0">This business hasn't been processed yet</h2>
-  <p class="muted">Processing runs ~25 detectors — website quality, SSL, schema, social, marketing stack, listing claim, operating style, agency readiness signals — and produces a score + audit.</p>
-  <form method="post" action="/business/{{ business_id }}/process" style="display:inline-block; margin-top:0.5rem;">
-    <button class="btn" type="submit">⚙️ Process this business now (~15 sec)</button>
-  </form>
-</div>
-{% endif %}
-
-{% if snapshot %}
-<div class="layout-split">
-
-<!-- LEFT COLUMN ------------------------------------------------------------ -->
-<div>
-
-<!-- Score breakdown -->
-<div class="stat-row">
-  <div class="stat-card"><label>Need</label><span class="stat-value">{{ "%.0f"|format(snapshot.need) }}<span class="muted" style="font-size:1rem; font-weight:500;"> / 40</span></span></div>
-  <div class="stat-card"><label>Ability to pay</label><span class="stat-value">{{ "%.0f"|format(snapshot.ability) }}<span class="muted" style="font-size:1rem; font-weight:500;"> / 30</span></span></div>
-  <div class="stat-card"><label>Timing</label><span class="stat-value">{{ "%.0f"|format(snapshot.timing) }}<span class="muted" style="font-size:1rem; font-weight:500;"> / 10</span></span></div>
-  <div class="stat-card"><label>Reachability</label><span class="stat-value">{{ "%.0f"|format(snapshot.reach) }}<span class="muted" style="font-size:1rem; font-weight:500;"> / 20</span></span></div>
-</div>
-
-<!-- Evidence table -->
-<div class="card">
-  <div class="flex flex-between flex-center" style="margin-bottom:1rem;">
-    <h2 class="mt-0" style="margin-bottom:0;">Evidence</h2>
-    <span class="muted" style="font-size:0.82rem;">Every claim shows its source and age</span>
+<div class="page-head">
+  <div class="page-head__title">
+    <a class="hint" href="/opportunities" style="color:var(--primary-dark); text-decoration:underline;">← Back to Opportunities</a>
+    <div class="row mt-4" style="gap:8px; align-items:center;">
+      <h1 style="margin:0;">{{ business.canonical_name }}</h1>
+      {% if snapshot %}
+        <span class="badge-class {{ snapshot.cls.lower() }}">Class {{ snapshot.cls }}</span>
+        {% if snapshot.gap_types %}<span class="gap-pill">{{ snapshot.gap_types[0]|replace('_', ' ')|title }}</span>{% endif %}
+      {% endif %}
+      {% if client_status %}<span class="status-pill {{ client_status }} dot">{{ client_status|replace('_',' ')|title }}</span>{% endif %}
+    </div>
+    <div class="tagline">
+      {% if business.address and business.address.city %}{{ business.address.city }}{% if business.address.state %}, {{ business.address.state }}{% endif %}{% endif %}
+      {% if business.size_band and business.size_band != 'unknown' %} · {{ business.size_band|replace('_', ' ') }} people{% endif %}
+      {% if operating_style %} · {{ operating_style|replace('_', '-') }} operator{% endif %}
+    </div>
   </div>
-  <table class="data">
-    <thead>
-      <tr>
-        <th>Signal</th>
-        <th>State</th>
-        <th>Source</th>
-        <th style="text-align:right;">Age</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for e in evidence[:20] %}
-      <tr>
-        <td>
-          <strong>{{ e.signal | plain }}</strong>
-          <br><code style="font-size:0.7rem; color:var(--text-faint);">{{ e.signal }}</code>
-        </td>
-        <td>
-          {% if e.state == 'observed_yes' %}<span class="state-badge yes">Observed: Yes</span>
-          {% elif e.state == 'observed_no' %}<span class="state-badge no">Observed: No</span>
-          {% elif e.state == 'manually_verified' %}<span class="state-badge verified">Verified</span>
-          {% elif e.state == 'not_detected' %}<span class="state-badge notdetected">Not detected</span>
-          {% elif e.state == 'inferred' %}<span class="state-badge inferred">Inferred</span>
-          {% elif e.state == 'conflicting' %}<span class="state-badge conflicting">Conflicting</span>
-          {% elif e.state == 'stale' %}<span class="state-badge unknown">Stale</span>
-          {% else %}<span class="state-badge unknown">{{ e.state|replace('_', ' ') }}</span>{% endif %}
-        </td>
-        <td>
-          {% if e.source_url %}<a href="{{ e.source_url }}" target="_blank" rel="noopener">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}
-        </td>
-        <td style="text-align:right;" class="muted">{{ e.age_days }}d ago</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% if evidence|length > 20 %}
-  <p class="muted mt-sm" style="text-align:right; font-size:0.82rem;">… and {{ evidence|length - 20 }} more signals</p>
-  {% endif %}
-</div>
-
-<!-- Other agency opportunities — tile grid (mockup 3-col) -->
-{% if agency_tiles %}
-<div class="card">
-  <div class="flex flex-between flex-center" style="margin-bottom:0.75rem;">
-    <h2 class="mt-0" style="margin-bottom:0;">Other agency opportunities</h2>
-    <span class="muted" style="font-size:0.82rem;">Everything else you could sell, checked for this lead</span>
-  </div>
-  <div class="tile-grid">
-    {% for t in agency_tiles %}
-    <div class="tile">
-      <div class="tile-label">{{ t.label }}</div>
-      <div class="tile-val
-        {% if t.state == 'observed_yes' %}ok
-        {% elif t.state == 'observed_no' %}gap
-        {% else %}neutral{% endif %}">
-        {% if t.state == 'observed_yes' %}✓ {{ t.value_summary }}
-        {% elif t.state == 'observed_no' %}Gap — {{ t.offer_name }}
-        {% elif t.state == 'not_detected' %}Not detected
-        {% else %}{{ t.value_summary }}{% endif %}
+  {% if snapshot %}
+  <div class="page-head__actions">
+    <div class="text-center">
+      <div class="hint">Score</div>
+      <div style="font-size:30px; font-weight:700; line-height:1;">{{ "%.0f"|format(snapshot.total) }}</div>
+    </div>
+    <div class="text-center">
+      <div class="hint">Confidence</div>
+      <div style="font-size:16px; font-weight:700;">{{ snapshot.confidence|title }}</div>
+    </div>
+    <div class="text-center">
+      <div class="hint">Coverage</div>
+      <div style="font-size:16px; font-weight:700;">
+        {% set avg_cov = ((snapshot.coverage.need or 0) + (snapshot.coverage.ability or 0) + (snapshot.coverage.timing or 0) + (snapshot.coverage.reach or 0)) / 4 if snapshot.coverage else 0 %}
+        {{ "%.0f"|format(avg_cov * 100) }}%
       </div>
     </div>
-    {% endfor %}
+    <a class="btn" href="/business/{{ business_id }}/report?format=pdf">Download PDF</a>
+    <a class="btn" href="/opportunities.csv">Download CSV</a>
+    <form method="post" action="/business/{{ business_id }}/process" style="margin:0;">
+      <button class="btn" type="submit" title="Re-run detectors and regenerate the score">Re-process</button>
+    </form>
   </div>
+  {% endif %}
 </div>
-{% endif %}
 
-<!-- Against three nearby peers -->
-{% if peers %}
-<div class="card">
-  <div class="flex flex-between flex-center" style="margin-bottom:0.75rem;">
-    <h2 class="mt-0" style="margin-bottom:0;">Against three nearby peers</h2>
-    <span class="muted" style="font-size:0.82rem;">Same trade, within 20 km</span>
-  </div>
-  <div class="tile-grid" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));">
-    <div class="tile" style="border-color: var(--primary); border-width:2px;">
-      <div class="tile-label">This business</div>
-      <div class="tile-val">{{ business.canonical_name }}</div>
+{% if not snapshot %}
+<div class="card--outlined-blue" style="text-align:center;">
+  <h2>This business hasn't been processed yet</h2>
+  <div class="hint">Processing runs ~25 detectors — website quality, SSL, schema, social, marketing stack, listing claim — and produces a score + audit.</div>
+  <form method="post" action="/business/{{ business_id }}/process" style="margin:0;">
+    <button class="btn btn--primary" type="submit">Process this business now (~15 sec)</button>
+  </form>
+</div>
+{% else %}
+
+<div data-tabs="b360" role="tablist" class="tab-row">
+  <button class="chip is-active" data-tab-group="b360" data-tab="overview" role="tab">Overview</button>
+  <button class="chip" data-tab-group="b360" data-tab="compare" role="tab">Compare peers</button>
+  <button class="chip" data-tab-group="b360" data-tab="report" role="tab">Audit report</button>
+</div>
+
+<div class="two-col">
+  <div class="two-col__main">
+
+    <!-- Overview panel -->
+    <div data-tab-group="b360" data-panel="overview">
+      <div class="stat-grid stat-grid--4" style="margin-bottom:12px;">
+        <div class="stat"><div class="stat__label">Need</div><div class="stat__value">{{ "%.0f"|format(snapshot.need) }} <span class="hint" style="font-weight:500;">/ 40</span></div></div>
+        <div class="stat"><div class="stat__label">Ability</div><div class="stat__value">{{ "%.0f"|format(snapshot.ability) }} <span class="hint" style="font-weight:500;">/ 30</span></div></div>
+        <div class="stat"><div class="stat__label">Timing</div><div class="stat__value">{{ "%.0f"|format(snapshot.timing) }} <span class="hint" style="font-weight:500;">/ 10</span></div></div>
+        <div class="stat"><div class="stat__label">Reach</div><div class="stat__value">{{ "%.0f"|format(snapshot.reach) }} <span class="hint" style="font-weight:500;">/ 20</span></div></div>
+      </div>
+
+      <div class="data-table">
+        <div class="flex-between" style="padding:12px 14px; border-bottom:1px solid var(--border-soft);">
+          <div class="card__title">Evidence <span class="sub">· Every claim shows its source and age</span></div>
+        </div>
+        <div class="data-table__head" style="grid-template-columns: 1.5fr 1fr 1.6fr 70px;">
+          <div>Signal</div><div>State</div><div>Source</div><div>Age</div>
+        </div>
+        {% for e in evidence[:20] %}
+        <div class="evidence-row">
+          <div><strong>{{ e.signal | plain }}</strong></div>
+          <div>
+            {% set state_cls = {
+              'observed_yes':'ok','observed_no':'strong','manually_verified':'ok',
+              'not_detected':'medium','inferred':'check','conflicting':'medium',
+              'stale':'weak'
+            }.get(e.state, 'weak') %}
+            <span class="strength-chip {{ state_cls }}">{{ e.state|replace('_',' ')|title }}</span>
+          </div>
+          <div class="hint">{% if e.source_url %}<a href="{{ e.source_url }}" target="_blank" rel="noopener">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}</div>
+          <div class="hint">{{ e.age_days }}d</div>
+        </div>
+        {% endfor %}
+        {% if evidence|length > 20 %}
+        <div class="data-table__footer text-right">… and {{ evidence|length - 20 }} more signals</div>
+        {% endif %}
+      </div>
+
+      {% if problems %}
+      <div class="data-table mt-12">
+        <div class="flex-between" style="padding:12px 14px; border-bottom:1px solid var(--border-soft);">
+          <div class="card__title">Problems found <span class="sub">· Matched on evidence, a business can show several</span></div>
+        </div>
+        <div class="data-table__head" style="grid-template-columns: 1.4fr 1fr 80px 1.6fr;">
+          <div>Problem</div><div>Area</div><div>Strength</div><div>Evidence</div>
+        </div>
+        {% for p in problems %}
+        <div class="gap-row">
+          <div><strong>{{ p.name }}</strong></div>
+          <div>{{ p.area }}</div>
+          <div>
+            {% if p.strength == 'Strong' %}<span class="strength-chip strong">{{ p.strength }}</span>
+            {% elif p.strength == 'Medium' %}<span class="strength-chip medium">{{ p.strength }}</span>
+            {% else %}<span class="strength-chip weak">{{ p.strength }}</span>{% endif %}
+          </div>
+          <div class="hint">{{ p.evidence_summary }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="stat-grid stat-grid--3 mt-12">
+        <div class="card card--flat">
+          <strong>Time-sensitive signals (internal)</strong>
+          <div class="hint">Only affects queue order. Not used in any message and does not make a Class A on its own.</div>
+        </div>
+        <div class="card card--flat">
+          <strong>Operating style</strong>
+          <div><span class="pill pill--neutral">{{ (operating_style or "Unknown")|replace("_", "-")|title }}</span></div>
+          <div class="hint">From booking tools, invoicing style and licence type only.</div>
+        </div>
+        <div class="card card--flat">
+          <strong>Marketing tools detected</strong>
+          {% if marketing_tools %}
+          <div>{% for t in marketing_tools %}<span class="pill pill--neutral" style="margin-right:4px;">{{ t }}</span>{% endfor %}</div>
+          {% else %}
+          <div class="hint">None found. No CMS, pixel, booking widget or email platform detected on 3 sources.</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card mt-12" style="background:var(--surface-alt);">
+        <div class="card__title">Agent insights <span class="sub">Groq</span></div>
+        <div id="ai-insights-{{ business_id }}" hx-get="/business/{{ business_id }}/ai-insights" hx-trigger="load" hx-swap="innerHTML">
+          <div class="hint">Thinking…</div>
+        </div>
+      </div>
     </div>
-    {% for p in peers %}
-    <div class="tile">
-      <div class="tile-label">Peer {{ loop.index }} · {{ "%.1f"|format(p.distance_km) }} km</div>
-      <div class="tile-val">{{ p.name }}</div>
-      {% if p.has_website is not none %}
-      <div class="muted" style="font-size:0.75rem; margin-top:4px;">Site: {{ "yes" if p.has_website else "no" }}</div>
+
+    <!-- Compare peers panel -->
+    <div data-tab-group="b360" data-panel="compare" hidden>
+      {% if agency_tiles %}
+      <div class="card">
+        <div class="card__title">Other agency opportunities <span class="sub">· Everything else you could sell, checked for this lead</span></div>
+        <div class="stat-grid stat-grid--3">
+          {% for t in agency_tiles %}
+          <div class="tile">
+            <div class="tile__label">{{ t.label }}</div>
+            <div class="tile__value {% if t.state == 'observed_yes' %}success{% elif t.state == 'observed_no' %}danger{% endif %}" style="font-size:14px;">
+              {% if t.state == 'observed_yes' %}✓ {{ t.value_summary }}
+              {% elif t.state == 'observed_no' %}Gap — {{ t.offer_name }}
+              {% elif t.state == 'not_detected' %}Not detected
+              {% else %}{{ t.value_summary }}{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      {% if peers %}
+      <div class="card mt-12">
+        <div class="flex-between">
+          <div class="card__title">Against nearby peers <span class="sub">· Same trade, within 20 km</span></div>
+          <button type="button" class="btn btn--sm" data-toggle-target="#peer-detail" data-open-label="Show peers" data-close-label="Hide peers">Show peers</button>
+        </div>
+        <div id="peer-detail" hidden>
+          <div class="stat-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+            <div class="tile" style="border-color: var(--primary); border-width:2px;">
+              <div class="tile__label">This business</div>
+              <div class="tile__value" style="font-size:14px;">{{ business.canonical_name }}</div>
+            </div>
+            {% for p in peers %}
+            <div class="tile">
+              <div class="tile__label">Peer {{ loop.index }} · {{ "%.1f"|format(p.distance_km) }} km</div>
+              <div class="tile__value" style="font-size:14px;">{{ p.name }}</div>
+              {% if p.has_website is not none %}<div class="hint">Site: {{ "yes" if p.has_website else "no" }}</div>{% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
       {% endif %}
     </div>
-    {% endfor %}
-  </div>
-</div>
-{% endif %}
 
-<!-- Problems found -->
-{% if problems %}
-<div class="card">
-  <div class="flex flex-between flex-center" style="margin-bottom:0.75rem;">
-    <h2 class="mt-0" style="margin-bottom:0;">Problems found</h2>
-    <span class="muted" style="font-size:0.82rem;">Matched on evidence, a business can show several</span>
-  </div>
-  <table class="data">
-    <thead>
-      <tr><th>Problem</th><th>Area</th><th>Strength</th><th>Evidence</th></tr>
-    </thead>
-    <tbody>
-      {% for p in problems %}
-      <tr>
-        <td><strong>{{ p.name }}</strong></td>
-        <td>{{ p.area }}</td>
-        <td>
-          {% if p.strength == 'Strong' %}<span class="status-pill ok">{{ p.strength }}</span>
-          {% elif p.strength == 'Medium' %}<span class="status-pill warn">{{ p.strength }}</span>
-          {% else %}<span class="status-pill">{{ p.strength }}</span>{% endif %}
-        </td>
-        <td class="muted" style="font-size:0.82rem;"><code>{{ p.evidence_summary }}</code></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% endif %}
+    <!-- Audit report panel -->
+    <div data-tab-group="b360" data-panel="report" hidden>
+      <div class="flex-between">
+        <div class="hint">Two views: internal brief and the prospect report (the one-pager the owner sees).</div>
+        <div class="row">
+          <a class="btn btn--primary" href="/business/{{ business_id }}/report" target="_blank">Preview visibility report</a>
+          <a class="btn" href="/business/{{ business_id }}/report?format=pdf">Download PDF</a>
+        </div>
+      </div>
+      <div class="hint mt-8">The report is generated from live evidence in the database. Figures link to dated sources.</div>
+    </div>
 
-<!-- Operating style + Marketing tools side-by-side (mockup footer) -->
-<div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
-  <div class="card">
-    <h3 class="mt-0">Operating style</h3>
-    <p class="num" style="font-size:1.25rem; color:var(--primary); margin:0.25rem 0;">
-      {{ (operating_style or "Unknown")|replace("_", "-")|title }}
-    </p>
-    <p class="muted" style="font-size:0.82rem;">
-      From booking tools, invoicing style and licence type only — never marketing presence or site quality.
-    </p>
   </div>
-  <div class="card">
-    <h3 class="mt-0">Marketing tools detected</h3>
-    {% if marketing_tools %}
-    <ul style="margin:0; padding-left:1.1rem; font-size:0.88rem;">
-      {% for t in marketing_tools %}<li>{{ t }}</li>{% endfor %}
-    </ul>
-    {% else %}
-    <p class="muted" style="font-size:0.88rem;">None found. No CMS, pixel, booking widget or email platform detected on 3 sources.</p>
+
+  <aside class="two-col__side">
+    {% if client_status %}
+    <div class="card">
+      <div><strong>Client Directory</strong> <span class="pill pill--new">New</span></div>
+      <div><span class="status-pill {{ client_status }} dot">{{ client_status|replace('_',' ')|title }}</span></div>
+      <div class="hint">The same status badge shown on Opportunities and the Dialer Board.</div>
+      <a href="/customers" style="color:var(--primary-dark); text-decoration:underline; font-size:12px;">Open in Client Directory →</a>
+    </div>
     {% endif %}
-  </div>
-</div>
 
-</div><!-- /left col -->
+    {% if payback %}
+    <div class="card">
+      <strong>Is it worth the price?</strong>
+      <div style="font-size:26px; font-weight:700;">{{ "%.1f"|format(payback[0]) }}x to {{ "%.1f"|format(payback[1]) }}x</div>
+      <div>of the monthly fee, one extra customer a month</div>
+      <div class="hint">Rule: one extra customer a month must be worth at least 2x the fee. The low end of this range passes.</div>
+    </div>
+    {% endif %}
 
-<!-- RIGHT RAIL ------------------------------------------------------------- -->
-<div>
+    <div class="card">
+      <strong>Checks before outreach</strong>
+      {% for c in checks %}
+      <div class="flex-between card__divider">
+        <span>{{ c.label }}</span>
+        {% if c.status == 'Pass' or c.status == 'Clear' %}<span style="color:var(--success); font-weight:700;">{{ c.status }}</span>
+        {% elif c.status == 'Due' %}<span style="color:var(--warn); font-weight:700;">{{ c.status }}</span>
+        {% else %}<span style="color:var(--danger); font-weight:700;">{{ c.status }}</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
 
-{% if payback %}
-<div class="card card-accent">
-  <h3 class="mt-0">Is it worth the price?</h3>
-  <div class="num" style="font-size:2.25rem; color:var(--warning); line-height:1;">
-    {{ "%.1f"|format(payback[0]) }}x to {{ "%.1f"|format(payback[1]) }}x
-  </div>
-  <p class="muted mt-sm" style="margin-bottom:0; font-size:0.82rem;">
-    of the monthly fee, one extra customer a month. Rule: one extra customer a month must be worth at least 2x the fee. The low end of this range passes.
-  </p>
-</div>
-{% endif %}
-
-<div class="card">
-  <h3 class="mt-0">Checks before outreach</h3>
-  <div style="display:flex; flex-direction:column; gap:0.5rem;">
-    {% for c in checks %}
-    <div class="flex flex-between flex-center" style="font-size:0.88rem;">
-      <span>{{ c.label }}</span>
-      {% if c.status == 'Pass' or c.status == 'Clear' %}
-        <span style="color:var(--primary); font-weight:600;">{{ c.status }}</span>
-      {% elif c.status == 'Due' %}
-        <span style="color:var(--warning); font-weight:600;">{{ c.status }}</span>
+    <div class="card">
+      <strong>Recommended move</strong>
+      {% if draft %}
+      <div>
+        <div><strong>Offer:</strong> free visibility audit, then fixes.</div>
+        <div><strong>Channel:</strong> {{ draft.channel }}{% if contacts %} · <strong>To:</strong> {{ contacts[0].email or contacts[0].phone_e164 or "—" }}{% endif %}</div>
+      </div>
+      <form method="post" action="/drafts/{{ draft.id }}/decision">
+        <div class="hint">Draft opener, edit it before the hand-off</div>
+        <textarea name="edited_body" rows="6">{{ draft.body }}</textarea>
+        <div class="row mt-8">
+          <button class="btn btn--sm" type="submit" name="decision" value="edit">Save edit</button>
+          <button class="btn btn--sm" type="submit" name="decision" value="reject">Skip</button>
+        </div>
+      </form>
+      <form method="post" action="/business/{{ business_id }}/handoff" class="mt-8">
+        <button class="btn btn--primary btn--block" type="submit">Approve hand-off (OK)</button>
+        <div class="hint">One-click: checks do-not-contact, pushes to EspoCRM, falls back to CSV export file.</div>
+      </form>
       {% else %}
-        <span style="color:var(--danger); font-weight:600;">{{ c.status }}</span>
+      <div class="hint">No draft generated yet.</div>
+      <form method="post" action="/business/{{ business_id }}/draft">
+        <button class="btn btn--primary btn--block" type="submit">Generate a draft now</button>
+      </form>
+      {% endif %}
+      {% if business.phone_e164 %}
+      <a class="btn btn--sm" href="/dialer{% if snapshot.cls not in ['A','B','review'] %}?include_lower=on{% endif %}#biz-{{ business_id }}" style="justify-content:center;">Open on the Dialer Board →</a>
       {% endif %}
     </div>
-    {% endfor %}
-  </div>
-</div>
 
-<div class="card">
-  <h3 class="mt-0">Recommended move</h3>
-  {% if draft %}
-    <p style="font-size:0.82rem; margin:0 0 0.5rem;">
-      <strong>Offer:</strong> free visibility audit, then fixes.<br>
-      <strong>Channel:</strong> {{ draft.channel }}{% if contacts %} · <strong>To:</strong> {{ contacts[0].email or contacts[0].phone_e164 or "—" }}{% endif %}
-    </p>
-    <form method="post" action="/drafts/{{ draft.id }}/decision">
-      <label class="field">Draft opener, edit before sending</label>
-      <textarea name="edited_body" rows="8" style="font-size:0.82rem; font-family:inherit;">{{ draft.body }}</textarea>
-      <div class="flex gap-sm mt-sm" style="justify-content:space-between;">
-        <button class="btn secondary" type="submit" name="decision" value="edit">💾 Save edit</button>
-        <button class="btn secondary" type="submit" name="decision" value="reject">Skip</button>
+    <div class="card">
+      <strong>Record a reply</strong>
+      <div class="hint">"Please remove me" adds to do-not-contact immediately.</div>
+      <div class="row">
+        {% for value, label in [('interested','Interested'),('not_now','Not now'),('wrong_person','Wrong person'),('unsubscribe','Please remove me')] %}
+        <form method="post" action="/business/{{ business_id }}/reply" style="margin:0;">
+          <input type="hidden" name="label" value="{{ value }}">
+          <button class="btn btn--sm" type="submit">{{ label }}</button>
+        </form>
+        {% endfor %}
       </div>
-    </form>
-    <!-- v1.4 §7.2: single hand-off approval. Checks DNC + pushes to EspoCRM. -->
-    <form method="post" action="/business/{{ business_id }}/handoff" class="mt-sm">
-      <button class="btn" type="submit" style="width:100%; padding:0.75rem; font-size:0.95rem;">
-        ✓ Approve hand-off (OK)
-      </button>
-      <p class="muted mt-sm" style="font-size:0.72rem; text-align:center; margin-bottom:0;">
-        One-click: checks do-not-contact, pushes to EspoCRM, falls back to CSV export file.
-        After this, the lead appears on the Dialer Board.
-      </p>
-    </form>
-  {% else %}
-    <p class="muted" style="font-size:0.88rem;">No draft generated yet.</p>
-    <form method="post" action="/business/{{ business_id }}/draft">
-      <button class="btn" type="submit" style="width:100%;">Generate a draft now</button>
-    </form>
-  {% endif %}
-  <div class="mt-sm" style="text-align:center;">
-    <a href="/business/{{ business_id }}/report" target="_blank" style="font-size:0.82rem;">Preview the visibility report →</a>
-  </div>
-</div>
-
-<!-- v1.4 §7.2: Reply labels -->
-<div class="card">
-  <h3 class="mt-0">Record a reply</h3>
-  <p class="muted" style="font-size:0.78rem; margin-top:0;">
-    When the owner responds, tag the reply here. <em>Please remove me</em> adds the business to do-not-contact immediately.
-  </p>
-  <div class="flex gap-sm" style="flex-wrap:wrap;">
-    {% for value, label, pill in [('interested','Interested','ok'),('not_now','Not now','warn'),('wrong_person','Wrong person','neutral'),('unsubscribe','Please remove me','alert')] %}
-    <form method="post" action="/business/{{ business_id }}/reply" style="display:inline;">
-      <input type="hidden" name="label" value="{{ value }}">
-      <button class="btn secondary" type="submit" style="padding:4px 10px; font-size:0.78rem;">{{ label }}</button>
-    </form>
-    {% endfor %}
-  </div>
-</div>
-
-<!-- AI insights -->
-<div class="card" style="background:var(--surface-soft);">
-  <h3 class="mt-0">🤖 Agent insights <span class="muted" style="font-weight:400; font-size:0.72rem;">Groq</span></h3>
-  <div id="ai-insights-{{ business_id }}" hx-get="/business/{{ business_id }}/ai-insights"
-       hx-trigger="load" hx-swap="innerHTML">
-    <p class="muted" style="font-size:0.82rem;">Thinking…</p>
-  </div>
-</div>
-
-{% if skill_matches %}
-<div class="card">
-  <h3 class="mt-0">Skill profile matches</h3>
-  {% for m in skill_matches %}
-  <div style="padding:0.4rem 0; border-bottom:1px solid var(--border-soft); font-size:0.85rem;">
-    <a href="/skill-profiles/{{ m.profile_id }}"><strong>{{ m.label }}</strong></a>
-    <span class="status-pill info" style="margin-left:0.5rem;">{{ m.matched|length }}/{{ m.total }} ({{ "%.0f"|format(m.ratio * 100) }}%)</span>
-    <div class="muted" style="font-size:0.75rem; margin-top:2px;">
-      {% for s in m.matched %}{{ s | plain }}{% if not loop.last %}, {% endif %}{% endfor %}
     </div>
-  </div>
-  {% endfor %}
+
+    <div class="card">
+      <strong>Won this lead?</strong>
+      <form method="post" action="/business/{{ business_id }}/won">
+        <label class="labeled-field">Monthly fee ($/mo, optional)
+          <input type="number" name="monthly_fee" step="0.01" placeholder="e.g. 149">
+        </label>
+        <label class="labeled-field mt-8">Notes
+          <input type="text" name="notes" placeholder="How did it close?">
+        </label>
+        <button class="btn btn--primary btn--block mt-8" type="submit">Mark as won</button>
+      </form>
+      <div class="hint">Writes an Outcome(result=won) and promotes to the Client Directory.</div>
+    </div>
+
+    {% if skill_matches %}
+    <div class="card">
+      <strong>Skill profile matches</strong>
+      {% for m in skill_matches %}
+      <div class="card__divider">
+        <a href="/skill-profiles/{{ m.profile_id }}" style="color:var(--primary-dark);"><strong>{{ m.label }}</strong></a>
+        <span class="status-pill new">{{ m.matched|length }}/{{ m.total }} ({{ "%.0f"|format(m.ratio * 100) }}%)</span>
+        <div class="hint">{% for s in m.matched %}{{ s | plain }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if crm_syncs %}
+    <div class="card">
+      <strong>CRM sync</strong>
+      {% for c in crm_syncs %}
+      <div class="flex-between card__divider">
+        <span><span class="status-pill active">{{ c.crm }}</span> <code>{{ c.crm_id[:8] }}…</code></span>
+        <span class="hint">{{ c.synced_at.strftime("%b %d %H:%M") }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if contacts %}
+    <div class="card">
+      <strong>Contacts ({{ contacts|length }})</strong>
+      {% for c in contacts %}
+      <div class="card__divider">
+        {% if c.name %}<strong>{{ c.name }}</strong>{% if c.role %} · {{ c.role }}{% endif %}<br>{% endif %}
+        {% if c.email %}<a href="mailto:{{ c.email }}" style="color:var(--primary-dark);">{{ c.email }}</a><br>{% endif %}
+        {% if c.phone_e164 %}<a href="tel:{{ c.phone_e164 }}" style="color:var(--primary-dark);">{{ c.phone_e164 }}</a><br>{% endif %}
+        <div class="hint">{{ c.contact_type }} · confidence {{ "%.0f"|format(c.confidence * 100) }}%</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </aside>
 </div>
+
 {% endif %}
-
-<!-- Mark-as-won — M11 close-the-loop -->
-<div class="card">
-  <h3 class="mt-0">Won this lead?</h3>
-  <form method="post" action="/business/{{ business_id }}/won" style="font-size:0.85rem;">
-    <label class="field">Monthly fee ($/mo, optional)</label>
-    <input type="number" name="monthly_fee" step="0.01" placeholder="e.g. 149" style="padding:0.4rem 0.6rem;">
-    <label class="field mt-sm">Notes</label>
-    <input type="text" name="notes" placeholder="How did it close?" style="padding:0.4rem 0.6rem;">
-    <button class="btn mt-sm" type="submit" style="padding:0.4rem 0.9rem; width:100%;">✓ Mark as won</button>
-  </form>
-  <p class="muted mt-sm" style="font-size:0.75rem; margin-bottom:0;">
-    Writes an Outcome(result=won) row and promotes to the Customers directory.
-  </p>
-</div>
-
-{% if crm_syncs %}
-<div class="card">
-  <h3 class="mt-0">CRM sync</h3>
-  {% for c in crm_syncs %}
-  <div class="flex flex-between" style="font-size:0.85rem; padding:0.3rem 0; border-bottom:1px solid var(--border-soft);">
-    <span><span class="status-pill ok">{{ c.crm }}</span> <code style="font-size:0.75rem;">{{ c.crm_id[:8] }}…</code></span>
-    <span class="muted" style="font-size:0.78rem;">{{ c.synced_at.strftime("%b %d %H:%M") }}</span>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
-
-{% if contacts %}
-<div class="card">
-  <h3 class="mt-0">Contacts ({{ contacts|length }})</h3>
-  {% for c in contacts %}
-  <div style="padding:0.4rem 0; border-bottom: 1px solid var(--border-soft); font-size:0.88rem;">
-    {% if c.name %}<strong>{{ c.name }}</strong>{% if c.role %} · {{ c.role }}{% endif %}<br>{% endif %}
-    {% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a><br>{% endif %}
-    {% if c.phone_e164 %}<a href="tel:{{ c.phone_e164 }}">{{ c.phone_e164 }}</a><br>{% endif %}
-    <small class="muted">{{ c.contact_type }} · confidence {{ "%.0f"|format(c.confidence * 100) }}%</small>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
-
-</div><!-- /right rail -->
-
-</div><!-- /layout-split -->
-
 {% endif %}
 {% endblock %}
