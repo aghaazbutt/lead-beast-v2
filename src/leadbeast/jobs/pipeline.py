@@ -48,6 +48,7 @@ from leadbeast.detectors.size_estimate import SizeEstimate
 from leadbeast.detectors.social_links import SocialLinks
 from leadbeast.detectors.trend_review_pace import TrendReviewPace
 from leadbeast.detectors.vitality import VitalityDetector
+from leadbeast.detectors.google_fetch import GoogleFetch
 from leadbeast.detectors.website_discovery import WebsiteDiscovery
 from leadbeast.detectors.website_presence import WebsitePresence
 from leadbeast.detectors.website_quality import WebsiteQuality
@@ -377,6 +378,12 @@ _DETECTORS = [
     # Runs AFTER WebsitePresence so it only fires when the business has no
     # domain at all. Backfills business.domain via a real-browser DDG search.
     WebsiteDiscovery(),
+    # One Google Search per business — populates has_website (via first
+    # organic result), review_count + rating (knowledge panel), hours_present,
+    # and listing_claimed (presence/absence of "Claim this business" link).
+    # Covers signals the other detectors leave at `unknown` when neither
+    # Overture nor the site itself has the data.
+    GoogleFetch(),
     WebsiteQuality(),
     SchemaPresence(),
     MarketingStack(),

@@ -1,63 +1,39 @@
 {% extends "base.html" %}
 {% block title %}Campaign Studio — LeadBeast{% endblock %}
-{% block content %}
+{% block head_extra %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
-  #map { height: 320px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); margin-top: 0.5rem; }
-  .pin-info { font-size: 0.82rem; color: var(--text-muted); margin-top: 6px; }
-
-  /* Offer picker cards (Step 1 of the mockup) */
-  .offer-picker { display:grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+  #map { height: 360px; border: 1px solid var(--border); border-radius: var(--radius); margin-top: 0.5rem; }
   .offer-card {
     background: var(--surface); border: 1.5px solid var(--border-soft);
-    border-radius: var(--radius-sm); padding: 1rem 1.1rem;
-    cursor: pointer; transition: border 0.1s ease, background 0.1s ease;
+    border-radius: var(--radius); padding: 12px 14px;
+    cursor: pointer; transition: border 0.1s, background 0.1s;
+    display: flex; flex-direction: column; gap: 4px;
   }
   .offer-card:hover { border-color: var(--primary); }
   .offer-card.selected { border-color: var(--primary); background: var(--primary-soft); }
-  .offer-card h3 { margin: 0 0 0.3rem; font-size: 0.95rem; }
-  .offer-card p { margin: 0; font-size: 0.82rem; color: var(--text-muted); }
-  .offer-card .selected-label { display:none; color: var(--primary); font-size: 0.75rem; font-weight: 600; margin-top: 0.5rem; }
-  .offer-card.selected .selected-label { display: inline; }
+  .offer-card strong { font-size: 14px; }
+  .offer-card .desc { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+  .offer-card .sel-tag { display:none; color: var(--primary-dark); font-size: 11px; font-weight: 700; margin-top: 4px; }
+  .offer-card.selected .sel-tag { display: inline; }
 
-  /* Chip pickers */
-  .chip-pick { display:flex; flex-wrap:wrap; gap:0.4rem; }
-  .pill-opt {
-    display:inline-block; padding: 0.35rem 0.9rem; border-radius: 999px;
-    background: var(--surface); border: 1px solid var(--border);
-    color: var(--text); font-size: 0.82rem; cursor: pointer;
-    transition: background 0.1s ease, border 0.1s ease, color 0.1s ease;
-  }
-  .pill-opt.active, .pill-opt:active { background: var(--primary); color: #fff; border-color: var(--primary); }
-  .pill-opt:hover { border-color: var(--primary); }
-
-  /* Loading overlay */
-  .loading-overlay {
-    display:none; position:fixed; inset:0;
-    background: rgba(31, 42, 36, 0.78); z-index:2000;
-    align-items:center; justify-content:center; backdrop-filter: blur(3px);
-  }
+  .loading-overlay { display:none; position:fixed; inset:0; background:rgba(15,27,51,0.6); z-index:2000; align-items:center; justify-content:center; backdrop-filter: blur(3px); }
   .loading-overlay.active { display:flex; }
-  .loading-card {
-    background: var(--surface); padding:2rem 2.5rem; border-radius: var(--radius);
-    text-align:center; max-width:440px; box-shadow: var(--shadow-lg);
-  }
-  .spinner {
-    width:48px; height:48px; margin: 0 auto 1rem;
-    border:4px solid var(--border); border-top-color: var(--primary);
-    border-radius:50%; animation: spin 0.8s linear infinite;
-  }
+  .loading-card { background: var(--surface); padding:24px 28px; border-radius: var(--radius-md); text-align:center; max-width:440px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); }
+  .spinner { width:48px; height:48px; margin:0 auto 12px; border:4px solid var(--border); border-top-color: var(--primary); border-radius:50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .loading-steps { text-align:left; color: var(--text-muted); font-size:0.9rem; margin-top: 1rem; }
-  .loading-steps li { padding: 4px 0; list-style: none; }
-  .loading-steps li.active { color: var(--primary); font-weight: 600; }
+  .loading-steps { text-align:left; color: var(--text-muted); font-size:13px; margin-top:12px; list-style:none; padding:0; }
+  .loading-steps li { padding: 4px 0; }
+  .loading-steps li.active { color: var(--primary-dark); font-weight: 700; }
 </style>
+{% endblock %}
+{% block content %}
 
 <div class="loading-overlay" id="loadingOverlay">
   <div class="loading-card">
     <div class="spinner"></div>
-    <h2 class="mt-0" style="margin-bottom:0.5rem;">Discovering businesses…</h2>
-    <p class="muted mt-0">This usually takes 10-30 seconds. Please don't close the page.</p>
+    <h2>Discovering businesses…</h2>
+    <div class="hint">This usually takes 10-30 seconds. Please don't close the page.</div>
     <ul class="loading-steps" id="loadingSteps">
       <li id="step1" class="active">⚙️ Geocoding the area</li>
       <li id="step2">📍 Querying Overpass (OpenStreetMap)</li>
@@ -68,214 +44,199 @@
   </div>
 </div>
 
-<div class="page-header">
-  <h1>Campaign Studio</h1>
-  <p class="subtitle">Start with what you sell. LeadBeast works out who should buy it.</p>
-</div>
-
-<!-- 4-step stepper per mockup -->
-<div class="stepper">
-  <div class="step active"><span class="step-num">1</span> Your offer</div>
-  <div class="step"><span class="step-num">2</span> Ideal customer</div>
-  <div class="step"><span class="step-num">3</span> Where to look</div>
-  <div class="step"><span class="step-num">4</span> Budget and rules</div>
-</div>
-
-<div class="layout-split">
-
-<!-- LEFT: form -->
-<form method="post" action="/campaigns/discover" id="campaignForm">
-
-<!-- Step 1: Your offer -->
-<div class="card">
-  <h2 class="mt-0">Step 1. What are you selling?</h2>
-  <p class="muted mt-0" style="margin-bottom:1rem;">Pick a ready offer or describe your own. The ideal customer follows from this.</p>
-  <div class="offer-picker">
-    <div class="offer-card selected" data-offer="visibility_audit" onclick="pickOffer(this)">
-      <h3>Visibility audit and fix</h3>
-      <p>Listing, website and local ranking. Best for busy but invisible businesses.</p>
-      <span class="selected-label">✓ Selected</span>
-    </div>
-    <div class="offer-card" data-offer="website_rebuild" onclick="pickOffer(this)">
-      <h3>Website rebuild</h3>
-      <p>For businesses with a weak or old site.</p>
-      <span class="selected-label">✓ Selected</span>
-    </div>
-    <div class="offer-card" data-offer="custom" onclick="pickOffer(this)">
-      <h3>Your own offer</h3>
-      <p>Describe it and its price. LeadBeast builds a custom ideal customer.</p>
-      <span class="selected-label">✓ Selected</span>
-    </div>
+<div class="page-head">
+  <div class="page-head__title">
+    <h1>Campaign Studio</h1>
+    <div class="tagline">Tell LeadBeast who to look for and where, then what you sell.</div>
   </div>
-  <!-- hidden field posted with the chosen offer card -->
-  <input type="hidden" name="offer_choice" id="offer_choice" value="visibility_audit">
-
-  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; margin-top: 1.25rem;">
-    <div>
-      <label class="field">Monthly fee</label>
-      <input type="text" name="monthly_fee" placeholder="$149">
-    </div>
-    <div>
-      <label class="field">Value of one new customer</label>
-      <input type="text" name="customer_value" placeholder="$357 – $745">
-    </div>
-    <div>
-      <label class="field" for="trade">Industry</label>
-      <select name="trade" id="trade" required>
-        <option value="local_services">🌐 All business types (mixed local services)</option>
-        <option disabled>──────── Industries ────────</option>
-        {% for t in trades %}
-          {% if t != "local_services" %}
-          <option value="{{ t }}" {% if t == "hvac" %}selected{% endif %}>{{ t.replace("_", " ")|title }}</option>
-          {% endif %}
-        {% endfor %}
-      </select>
-    </div>
+  <div class="page-head__actions">
+    <span class="hint">Campaign:</span>
+    <span class="field field--muted">Local services (draft)</span>
   </div>
 </div>
 
-<!-- Step 2: Ideal customer -->
-<div class="card">
-  <h2 class="mt-0">Step 2. Ideal customer, suggested for this offer</h2>
+<div data-tabs="cs" role="tablist" class="tab-row">
+  <button class="chip is-active" data-tab-group="cs" data-tab="s1" role="tab">Step 1 · Offer</button>
+  <button class="chip" data-tab-group="cs" data-tab="s2" role="tab">Step 2 · Ideal customer</button>
+  <button class="chip" data-tab-group="cs" data-tab="s3" role="tab">Step 3 · Where to look</button>
+  <button class="chip" data-tab-group="cs" data-tab="s4" role="tab">Step 4 · Budget &amp; rules</button>
+</div>
 
-  <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
-    <div>
-      <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Size (pick one pack)</div>
-      <div class="chip-pick pill-group" data-field="size_band" data-single="true">
-        <span class="pill-opt active" data-value="1-25">1-25 people (default)</span>
-        <span class="pill-opt" data-value="5-150">5-150 people (second tier)</span>
+<div class="two-col">
+  <div class="two-col__main">
+    <form method="post" action="/campaigns/discover" id="campaignForm" class="col gap-12">
+
+      <!-- Step 1: Your offer -->
+      <div data-tab-group="cs" data-panel="s1">
+        <div class="card card--pad-16">
+          <h2>What will you sell them? <span class="hint" style="font-weight:400;">Pick a ready offer or describe your own.</span></h2>
+          <div class="stat-grid stat-grid--3">
+            <div class="offer-card selected" data-offer="visibility_audit" onclick="pickOffer(this)">
+              <strong>Visibility audit and fix</strong>
+              <div class="desc">Listing, website and local ranking. Best for busy but invisible businesses.</div>
+              <span class="sel-tag">✓ Selected</span>
+            </div>
+            <div class="offer-card" data-offer="website_rebuild" onclick="pickOffer(this)">
+              <strong>Website rebuild</strong>
+              <div class="desc">For businesses with a weak or old site.</div>
+              <span class="sel-tag">✓ Selected</span>
+            </div>
+            <div class="offer-card" data-offer="custom" onclick="pickOffer(this)">
+              <strong>Your own offer</strong>
+              <div class="desc">Describe it and its price. LeadBeast builds a custom ideal customer.</div>
+              <span class="sel-tag">✓ Selected</span>
+            </div>
+          </div>
+          <input type="hidden" name="offer_choice" id="offer_choice" value="visibility_audit">
+
+          <div class="stat-grid stat-grid--3 mt-12">
+            <label class="labeled-field">What you charge per month
+              <input type="text" name="monthly_fee" placeholder="$149">
+            </label>
+            <label class="labeled-field">What one new customer is worth
+              <input type="text" name="customer_value" placeholder="$357 – $745">
+            </label>
+            <label class="labeled-field">Industry
+              <select name="trade" id="trade" required>
+                <option value="local_services">All business types (mixed local services)</option>
+                <option disabled>──── Industries ────</option>
+                {% for t in trades %}{% if t != "local_services" %}
+                <option value="{{ t }}" {% if t == "hvac" %}selected{% endif %}>{{ t.replace("_", " ")|title }}</option>
+                {% endif %}{% endfor %}
+              </select>
+            </label>
+          </div>
+          <div class="hint">LeadBeast uses these two numbers to tell you whether a business is worth your time.</div>
+        </div>
       </div>
-    </div>
-    <div>
-      <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Visibility gap classes</div>
-      <div class="chip-pick pill-group" data-field="gap_classes">
-        <span class="pill-opt active" data-value="A_Invisible">A Invisible</span>
-        <span class="pill-opt active" data-value="B_WeakSite">B Weak site</span>
-        <span class="pill-opt active" data-value="C_Unranked">C Unranked</span>
+
+      <!-- Step 2: Ideal customer -->
+      <div data-tab-group="cs" data-panel="s2" hidden>
+        <div class="card card--pad-16">
+          <h2>Who are you looking for?</h2>
+          <div class="stat-grid stat-grid--3">
+            <div>
+              <div class="hint" style="text-transform:uppercase; font-weight:600; font-size:11px; letter-spacing:0.05em;">Size (pick one pack)</div>
+              <div class="tab-row pill-group" data-field="size_band" data-single="true" style="margin-top:6px;">
+                <span class="chip is-active" data-value="1-25">1–25 people (default)</span>
+                <span class="chip" data-value="5-150">5–150 people (second tier)</span>
+              </div>
+              <div class="hint mt-4">Headcount only gates fit, it never scores a lead.</div>
+            </div>
+            <div>
+              <div class="hint" style="text-transform:uppercase; font-weight:600; font-size:11px; letter-spacing:0.05em;">Visibility gap classes</div>
+              <div class="tab-row pill-group" data-field="gap_classes" style="margin-top:6px;">
+                <span class="chip is-active" data-value="A_Invisible">A Invisible</span>
+                <span class="chip is-active" data-value="B_WeakSite">B Weak site</span>
+                <span class="chip is-active" data-value="C_Unranked">C Unranked</span>
+              </div>
+            </div>
+            <div>
+              <div class="hint" style="text-transform:uppercase; font-weight:600; font-size:11px; letter-spacing:0.05em;">Operating style</div>
+              <div class="tab-row pill-group" data-field="operating_style_pref" data-single="true" style="margin-top:6px;">
+                <span class="chip is-active" data-value="non_tech_first">Non-tech first, tech allowed</span>
+              </div>
+            </div>
+          </div>
+          <div class="card__divider">
+            <strong>Basic qualification</strong> <span class="hint" style="font-weight:400;">(gate, not score)</span>
+            <div class="tab-row pill-group" data-field="qualification_chips" style="margin-top:6px;">
+              <span class="chip is-active" data-value="open_for_business">Open for business</span>
+              <span class="chip is-active" data-value="not_franchise">Not a franchise</span>
+              <span class="chip" data-value="licence_active">License active</span>
+              <span class="chip" data-value="reviews_20plus">20+ reviews</span>
+              <span class="chip" data-value="rating_3_5plus">3.5+ rating</span>
+            </div>
+            <div class="hint">A business with no website is never excluded here — that is the invisible gap this pack exists to find.</div>
+          </div>
+        </div>
       </div>
-    </div>
-    <div>
-      <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Operating style</div>
-      <div class="chip-pick pill-group" data-field="operating_style_pref" data-single="true">
-        <span class="pill-opt active" data-value="non_tech_first">Non-tech first, tech allowed</span>
+
+      <!-- Step 3: Where to look -->
+      <div data-tab-group="cs" data-panel="s3" hidden>
+        <div class="card card--pad-16">
+          <h2>Area <span class="hint" style="font-weight:400;">Type an address or drop a pin.</span></h2>
+          <div class="stat-grid stat-grid--2">
+            <label class="labeled-field" style="position:relative;">Area (town, city, or ZIP)
+              <input type="text" name="area" id="area" placeholder="e.g. Albany, NY" value="Albany, NY" autocomplete="off" required>
+              <div id="area-suggestions" style="display:none; position:absolute; top:100%; left:0; right:0; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); max-height:220px; overflow-y:auto; z-index:1000; margin-top:2px; box-shadow: var(--shadow-md);"></div>
+            </label>
+            <label class="labeled-field">Radius (km)
+              <input type="number" name="radius_km" id="radius_km" value="5" min="1" max="50" step="1">
+            </label>
+          </div>
+          <div class="hint">Click on the map to pin an exact location — otherwise we geocode the area text.</div>
+          <div id="map"></div>
+          <input type="hidden" name="lat" id="latField" value="">
+          <input type="hidden" name="lng" id="lngField" value="">
+          <div class="hint" id="pinInfo">No pin yet — we'll use the geocoded area center.</div>
+        </div>
       </div>
-    </div>
-  </div>
 
-  <div style="display:grid; grid-template-columns: 1fr; gap:0.75rem; margin-top: 1rem;">
-    <div>
-      <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Must be busy</div>
-      <span class="pill-opt active">Active & busy check: on</span>
-    </div>
-    <div>
-      <div class="muted" style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.3rem;">Basic qualification (gate, not score)</div>
-      <div class="chip-pick pill-group" data-field="qualification_chips">
-        <span class="pill-opt active" data-value="open_for_business">Open for business</span>
-        <span class="pill-opt active" data-value="not_franchise">Not a franchise/national brand</span>
-        <span class="pill-opt" data-value="licence_active">License active (if applicable)</span>
-        <span class="pill-opt" data-value="reviews_20plus">20+ Google reviews</span>
-        <span class="pill-opt" data-value="rating_3_5plus">3.5+ Google rating</span>
+      <!-- Step 4: Budget and rules -->
+      <div data-tab-group="cs" data-panel="s4" hidden>
+        <div class="card card--pad-16">
+          <h2>Limits <span class="hint" style="font-weight:400;">Free sources run by default.</span> <a href="/sources" style="color:var(--primary-dark); text-decoration:underline; font-size:12px;">Manage sources →</a></h2>
+          <div class="stat-grid stat-grid--2">
+            <label class="labeled-field">Max results to discover (5–100)
+              <input type="number" name="limit" id="limit" value="20" min="5" max="100" step="5">
+            </label>
+            <label class="labeled-field">ICP pack
+              <select name="pack" id="pack">
+                <option value="visibility_gap" selected>Visibility Gap (1 to 25 people)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="card--tint-blue mt-12">
+          <strong>Safety rules (always on)</strong><br>
+          LeadBeast never calls or sends. Only the hand-off needs your approval. Anyone on your do-not-contact list is never handed off. For your own use only. Websites that do not allow automatic collection are only checked by hand.
+        </div>
+        <div class="card card--pad-16 mt-12">
+          <h2>Ready to start?</h2>
+          <div class="hint">Two-step flow: this button just discovers businesses (5–15 seconds). You'll see the list, then pick which ones to run the expensive detector pipeline on.</div>
+          <div class="row">
+            <button type="submit" class="btn btn--primary">🔍 Discover businesses</button>
+            <span class="hint">A test run only counts how many businesses match. Nothing is contacted or charged.</span>
+          </div>
+        </div>
       </div>
-      <p class="muted mt-sm" style="font-size:0.78rem;">
-        Fails lower the score or exclude; a business with no website is never excluded here — that is the invisible gap this pack exists to find.
-      </p>
-    </div>
+
+    </form>
   </div>
+
+  <aside class="two-col__side">
+    <div class="card">
+      <strong>What this campaign will do</strong>
+      <ol style="padding-left:1.1rem; margin:0; font-size:13px; line-height:1.7;">
+        <li>Pick the best sources for this campaign and collect businesses</li>
+        <li>Drop the ones that look closed or inactive</li>
+        <li>Audit visibility and score by itself (no approval needed)</li>
+        <li>Find every contact detail and draft an opener</li>
+        <li>Hold the list until you approve the hand-off to EspoCRM</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <strong>Planned running cost</strong>
+      <div class="flex-between"><span class="hint">Server and tools</span><strong>$5 to $10 a month</strong></div>
+      <div class="flex-between"><span class="hint">Free sources (paid optional, Off)</span><strong>$0</strong></div>
+      <div class="hint">Planning figures from the product document.</div>
+    </div>
+
+    <div class="card">
+      <strong>Safety defaults</strong>
+      <ul style="padding-left:1.1rem; margin:0; font-size:13px; line-height:1.7;">
+        <li>Nothing is sent without your approval.</li>
+        <li>Personal use only.</li>
+        <li>Do-not-contact list always applies.</li>
+      </ul>
+    </div>
+  </aside>
 </div>
-
-<!-- Step 3: Where to look -->
-<div class="card">
-  <h2 class="mt-0">Step 3. Where to look</h2>
-  <div style="display:grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
-    <div style="position:relative;">
-      <label class="field" for="area">Area (town, city, or ZIP)</label>
-      <input type="text" name="area" id="area" placeholder="e.g. Albany, NY" value="Albany, NY" autocomplete="off" required>
-      <div id="area-suggestions" style="display:none; position:absolute; top:100%; left:0; right:0;
-           background:white; border:1px solid var(--border); border-radius:var(--radius-sm);
-           max-height:220px; overflow-y:auto; z-index:1000; margin-top:2px; box-shadow: var(--shadow-md);"></div>
-    </div>
-    <div>
-      <label class="field" for="radius_km">Radius (km)</label>
-      <input type="number" name="radius_km" id="radius_km" value="5" min="1" max="50" step="1">
-    </div>
-  </div>
-
-  <label class="field mt-md">Click on the map to pin an exact location (optional — otherwise we geocode the area text).</label>
-  <div id="map"></div>
-  <input type="hidden" name="lat" id="latField" value="">
-  <input type="hidden" name="lng" id="lngField" value="">
-  <div class="pin-info" id="pinInfo">No pin yet — we'll use the geocoded area center.</div>
-</div>
-
-<!-- Step 4: Budget and run -->
-<div class="card">
-  <h2 class="mt-0">Step 4. Budget and rules</h2>
-  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-    <div>
-      <label class="field" for="limit">Max results to discover (5–100)</label>
-      <input type="number" name="limit" id="limit" value="20" min="5" max="100" step="5">
-    </div>
-    <div>
-      <label class="field" for="pack">ICP pack</label>
-      <select name="pack" id="pack">
-        <option value="visibility_gap" selected>Visibility Gap (1 to 25 people)</option>
-      </select>
-    </div>
-  </div>
-  <div class="flex flex-between flex-center mt-md" style="flex-wrap:wrap; gap:1rem;">
-    <p class="muted mt-0" style="margin-bottom:0; max-width:500px; font-size:0.85rem;">
-      <strong>Two-step flow.</strong> Step 1 (this button) just discovers businesses — typically 5-15 seconds. You'll see the list, then pick which ones to run the expensive detector pipeline on.
-    </p>
-    <button type="submit" class="btn" style="padding:12px 24px; font-size:0.95rem;">🔍 Discover businesses</button>
-  </div>
-</div>
-
-</form>
-
-<!-- RIGHT: side notes per mockup -->
-<div>
-  <div class="card">
-    <h3 class="mt-0">What this campaign will do</h3>
-    <ol style="padding-left:1.1rem; margin:0.5rem 0 0; font-size:0.88rem; line-height:1.7;">
-      <li>Collect businesses from your chosen sources</li>
-      <li>Drop the ones that look closed or inactive</li>
-      <li>Audit visibility and score each business</li>
-      <li>Find a contact and draft an opener</li>
-      <li>Wait for your approval before anything is sent</li>
-    </ol>
-  </div>
-
-  <div class="card">
-    <h3 class="mt-0">Planned running cost</h3>
-    <div class="flex flex-between" style="font-size:0.85rem; padding:0.3rem 0;">
-      <span class="muted">Server and tools</span><span>$5 to $10 a month</span>
-    </div>
-    <div class="flex flex-between" style="font-size:0.85rem; padding:0.3rem 0;">
-      <span class="muted">Free sources first</span><span>$0</span>
-    </div>
-    <div class="flex flex-between" style="font-size:0.85rem; padding:0.3rem 0;">
-      <span class="muted">Paid connector (optional)</span><span>Off</span>
-    </div>
-    <p class="muted mt-sm" style="font-size:0.78rem; margin-bottom:0;">
-      Planning figures from the product document. The cost guard stops any paid source before it spends past your cap.
-    </p>
-  </div>
-
-  <div class="card">
-    <h3 class="mt-0">Safety defaults</h3>
-    <ul style="padding-left:1.1rem; margin:0.5rem 0 0; font-size:0.85rem; line-height:1.7;">
-      <li>Nothing is sent without your approval.</li>
-      <li>Personal use only.</li>
-      <li>Do-not-contact list always applies.</li>
-    </ul>
-  </div>
-</div>
-
-</div><!-- /layout-split -->
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // Offer card picker — writes the hidden offer_choice field
   function pickOffer(el) {
     document.querySelectorAll('.offer-card').forEach(x => x.classList.remove('selected'));
     el.classList.add('selected');
@@ -283,26 +244,24 @@
   }
   window.pickOffer = pickOffer;
 
-  // Pill toggles — single-select for radio-style groups, multi for others
+  // Pill-group multi/single-select (existing pattern)
   document.querySelectorAll('.pill-group').forEach(group => {
     const single = group.dataset.single === 'true';
-    group.querySelectorAll('.pill-opt').forEach(p => {
+    group.querySelectorAll('.chip').forEach(p => {
       p.addEventListener('click', () => {
-        if (single) group.querySelectorAll('.pill-opt').forEach(x => x.classList.remove('active'));
-        p.classList.toggle('active');
+        if (single) group.querySelectorAll('.chip').forEach(x => x.classList.remove('is-active'));
+        p.classList.toggle('is-active');
         syncHidden(group);
       });
     });
     syncHidden(group);
   });
-
   function syncHidden(group) {
     const fieldName = group.dataset.field;
     if (!fieldName) return;
-    // Remove existing hidden inputs for this field
     document.querySelectorAll(`input[type=hidden][data-src-field="${fieldName}"]`).forEach(x => x.remove());
     const form = group.closest('form');
-    group.querySelectorAll('.pill-opt.active').forEach(p => {
+    group.querySelectorAll('.chip.is-active').forEach(p => {
       const inp = document.createElement('input');
       inp.type = 'hidden';
       inp.name = fieldName;
@@ -312,75 +271,71 @@
     });
   }
 
-  // Legacy toggle for any raw .pill-opt without .pill-group wrapper
-  document.querySelectorAll('.pill-opt').forEach(p => {
-    if (!p.closest('.pill-group')) {
-      p.addEventListener('click', () => p.classList.toggle('active'));
+  // Map init — do after Leaflet loads
+  window.addEventListener('load', function () {
+    const DEFAULT_CENTER = [42.6526, -73.7562];
+    const mapEl = document.getElementById('map');
+    if (!mapEl || typeof L === 'undefined') return;
+    const map = L.map('map').setView(DEFAULT_CENTER, 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19, crossOrigin: true }).addTo(map);
+    let marker = null;
+    function setPin(latlng, source = 'map') {
+      document.getElementById('latField').value = latlng.lat.toFixed(6);
+      document.getElementById('lngField').value = latlng.lng.toFixed(6);
+      if (marker) marker.remove();
+      marker = L.marker(latlng).addTo(map);
+      document.getElementById('pinInfo').textContent = `Pin: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)} (${source})`;
     }
-  });
+    map.on('click', (e) => setPin(e.latlng, 'manual click'));
 
-  const DEFAULT_CENTER = [42.6526, -73.7562];
-  const map = L.map('map').setView(DEFAULT_CENTER, 12);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '© OpenStreetMap contributors', maxZoom: 19, crossOrigin: true,
-  }).addTo(map);
+    // Re-invalidate map size when the Step 3 tab becomes visible
+    document.querySelectorAll('[data-tab="s3"]').forEach(btn => btn.addEventListener('click', () => setTimeout(() => map.invalidateSize(), 50)));
 
-  let marker = null;
-  function setPin(latlng, source = 'map') {
-    document.getElementById('latField').value = latlng.lat.toFixed(6);
-    document.getElementById('lngField').value = latlng.lng.toFixed(6);
-    if (marker) marker.remove();
-    marker = L.marker(latlng).addTo(map);
-    document.getElementById('pinInfo').textContent = `Pin: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)} (${source})`;
-  }
-  map.on('click', (e) => setPin(e.latlng, 'manual click'));
-
-  const areaInput = document.getElementById('area');
-  const areaSuggest = document.getElementById('area-suggestions');
-  let acTimer = null;
-  function flyToPrediction(p) {
-    areaInput.value = p.label;
-    areaSuggest.style.display = 'none';
-    if (p.source === 'google' && p.place_id) {
-      fetch(`/places/details?place_id=${encodeURIComponent(p.place_id)}`)
-        .then(r => r.json()).then(d => {
+    const areaInput = document.getElementById('area');
+    const areaSuggest = document.getElementById('area-suggestions');
+    let acTimer = null;
+    function flyToPrediction(p) {
+      areaInput.value = p.label;
+      areaSuggest.style.display = 'none';
+      if (p.source === 'google' && p.place_id) {
+        fetch(`/places/details?place_id=${encodeURIComponent(p.place_id)}`).then(r => r.json()).then(d => {
           if (d.found) { map.setView([d.lat, d.lng], 13); setPin({ lat: d.lat, lng: d.lng }, 'autocomplete'); }
         });
-    } else if (p.lat && p.lng) {
-      map.setView([p.lat, p.lng], 13); setPin({ lat: p.lat, lng: p.lng }, 'autocomplete');
+      } else if (p.lat && p.lng) {
+        map.setView([p.lat, p.lng], 13); setPin({ lat: p.lat, lng: p.lng }, 'autocomplete');
+      }
     }
-  }
-  areaInput.addEventListener('input', () => {
-    clearTimeout(acTimer);
-    acTimer = setTimeout(async () => {
-      const q = areaInput.value.trim();
-      if (q.length < 2) { areaSuggest.style.display = 'none'; return; }
-      try {
-        const r = await fetch(`/places/autocomplete?q=${encodeURIComponent(q)}`);
-        const d = await r.json();
-        const preds = d.predictions || [];
-        if (preds.length === 0) { areaSuggest.style.display = 'none'; return; }
-        areaSuggest.innerHTML = preds.map(p => `
-          <div style="padding:10px 12px; cursor:pointer; border-bottom:1px solid var(--border);"
-               onmouseover="this.style.background='#F0EDE3';" onmouseout="this.style.background='white';">
-            📍 ${p.label}
-            <small style="color:var(--text-muted); float:right;">${p.source}</small>
-          </div>`).join('');
-        [...areaSuggest.children].forEach((el, i) => el.addEventListener('click', () => flyToPrediction(preds[i])));
-        areaSuggest.style.display = 'block';
-      } catch (e) { areaSuggest.style.display = 'none'; }
-    }, 250);
-  });
-  document.addEventListener('click', (e) => {
-    if (!areaSuggest.contains(e.target) && e.target !== areaInput)
-      areaSuggest.style.display = 'none';
+    areaInput.addEventListener('input', () => {
+      clearTimeout(acTimer);
+      acTimer = setTimeout(async () => {
+        const q = areaInput.value.trim();
+        if (q.length < 2) { areaSuggest.style.display = 'none'; return; }
+        try {
+          const r = await fetch(`/places/autocomplete?q=${encodeURIComponent(q)}`);
+          const d = await r.json();
+          const preds = d.predictions || [];
+          if (preds.length === 0) { areaSuggest.style.display = 'none'; return; }
+          areaSuggest.innerHTML = preds.map(p => `
+            <div style="padding:10px 12px; cursor:pointer; border-bottom:1px solid var(--border);"
+                 onmouseover="this.style.background='var(--primary-soft)';" onmouseout="this.style.background='var(--surface)';">
+              📍 ${p.label}
+              <small style="color:var(--text-muted); float:right;">${p.source}</small>
+            </div>`).join('');
+          [...areaSuggest.children].forEach((el, i) => el.addEventListener('click', () => flyToPrediction(preds[i])));
+          areaSuggest.style.display = 'block';
+        } catch (e) { areaSuggest.style.display = 'none'; }
+      }, 250);
+    });
+    document.addEventListener('click', (e) => {
+      if (!areaSuggest.contains(e.target) && e.target !== areaInput) areaSuggest.style.display = 'none';
+    });
   });
 
-  // Loading overlay
+  // Loading overlay on form submit
   const form = document.getElementById('campaignForm');
   const overlay = document.getElementById('loadingOverlay');
   const steps = ['step1','step2','step3','step4','step5'];
-  let stepIdx = 0, stepTimer = null;
+  let stepIdx = 0;
   function advanceStep() {
     steps.forEach(id => document.getElementById(id).classList.remove('active'));
     stepIdx = Math.min(stepIdx + 1, steps.length - 1);
@@ -390,7 +345,8 @@
   form.addEventListener('submit', () => {
     overlay.classList.add('active');
     form.querySelectorAll('button').forEach(b => b.disabled = true);
-    stepTimer = setInterval(advanceStep, 4000);
+    setInterval(advanceStep, 4000);
   });
 </script>
+
 {% endblock %}
