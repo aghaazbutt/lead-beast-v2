@@ -22,6 +22,11 @@ COPY src /app/src
 RUN uv sync --frozen --no-dev --no-install-project
 RUN uv sync --frozen --no-dev
 
+# Playwright needs the actual browser binary + its native deps. The website
+# discovery detector + the Yelp/LinkedIn/Facebook research tasks all launch
+# headless Chromium from the worker container.
+RUN uv run playwright install --with-deps chromium
+
 COPY alembic /app/alembic
 COPY alembic.ini /app/
 COPY packs /app/packs
