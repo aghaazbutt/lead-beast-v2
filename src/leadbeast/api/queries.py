@@ -198,27 +198,74 @@ async def opportunity_stats(
             select(ScoreSnapshot.cls).where(ScoreSnapshot.campaign_id == campaign_id)
         )).scalars().all()
 
-    # v1.4 §7.1 extra counts
-    passed_vitality = (await session.execute(
+    # v1.4 §7.1 extra counts — when a campaign is active, scope these to the
+    # businesses scored in that campaign. Otherwise they contradict `found`
+    # (eg. Found=0 / Passed=240 because other campaigns have leads).
+    passed_vitality_stmt = (
         select(func.count(func.distinct(GateResultModel.snapshot_id)))
         .where(GateResultModel.gate == "vitality")
         .where(GateResultModel.passed.is_(True))
-    )).scalar() or 0
+    )
+    if campaign_id is not None:
+        passed_vitality_stmt = (
+            passed_vitality_stmt
+            .join(ScoreSnapshot, ScoreSnapshot.id == GateResultModel.snapshot_id)
+            .where(ScoreSnapshot.campaign_id == campaign_id)
+        )
+    passed_vitality = (await session.execute(passed_vitality_stmt)).scalar() or 0
 
-    ready_for_ok = (await session.execute(
+    if campaign_id is not None:
+        campaign_business_ids = (await session.execute(
+            select(func.distinct(ScoreSnapshot.business_id))
+            .where(ScoreSnapshot.campaign_id == campaign_id)
+        )).scalars().all()
+    else:
+        campaign_business_ids = None
+
+    ready_for_ok_stmt = (
         select(func.count()).select_from(Handoff)
         .where(Handoff.status == "queued")
-    )).scalar() or 0
+    )
+    if campaign_business_ids is not None:
+        if not campaign_business_ids:
+            ready_for_ok = 0
+            ready_for_ok_stmt = None
+        else:
+            ready_for_ok_stmt = ready_for_ok_stmt.where(
+                Handoff.business_id.in_(campaign_business_ids)
+            )
+    if ready_for_ok_stmt is not None:
+        ready_for_ok = (await session.execute(ready_for_ok_stmt)).scalar() or 0
 
-    new_customers = (await session.execute(
+    new_customers_stmt = (
         select(func.count()).select_from(CustomerRecord)
         .where(CustomerRecord.status == "new_customer")
-    )).scalar() or 0
+    )
+    if campaign_business_ids is not None:
+        if not campaign_business_ids:
+            new_customers = 0
+            new_customers_stmt = None
+        else:
+            new_customers_stmt = new_customers_stmt.where(
+                CustomerRecord.business_id.in_(campaign_business_ids)
+            )
+    if new_customers_stmt is not None:
+        new_customers = (await session.execute(new_customers_stmt)).scalar() or 0
 
-    hidden_count = (await session.execute(
+    hidden_stmt = (
         select(func.count()).select_from(OpportunityHide)
         .where(OpportunityHide.restored_at.is_(None))
-    )).scalar() or 0
+    )
+    if campaign_business_ids is not None:
+        if not campaign_business_ids:
+            hidden_count = 0
+            hidden_stmt = None
+        else:
+            hidden_stmt = hidden_stmt.where(
+                OpportunityHide.business_id.in_(campaign_business_ids)
+            )
+    if hidden_stmt is not None:
+        hidden_count = (await session.execute(hidden_stmt)).scalar() or 0
 
     classA = sum(1 for c in top if c == "A")
     classB = sum(1 for c in top if c == "B")
