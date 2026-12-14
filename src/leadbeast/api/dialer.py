@@ -310,13 +310,15 @@ async def dialer_queue(
         .order_by(ScoreSnapshot.total.desc())
         .limit(limit)
     )
-    if approved_set:
+    # Checkbox on ("Include Class C + D"): always widen to every scored lead,
+    # even when some are approved — otherwise a single Handoff hides the
+    # board. Checkbox off: approved-only when any exist, else fall back to
+    # Class A/B/review so the board isn't empty before the first approval.
+    if include_lower:
+        pass  # no cls / no approval filter — show the lot
+    elif approved_set:
         stmt = stmt.where(Business.id.in_(approved_set))
-    elif include_lower:
-        # No approvals yet — show everything scored so the board isn't empty.
-        pass
     else:
-        # No approvals, strict mode: show only Class A/B/review
         stmt = stmt.where(ScoreSnapshot.cls.in_(["A", "B", "review"]))
     rows = (await session.execute(stmt)).all()
 
