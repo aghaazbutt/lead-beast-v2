@@ -8,9 +8,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_LINK_MODE=copy
 
 # WeasyPrint + Playwright runtime deps
+# libatomic1 is required by Playwright's bundled node binary on
+# bookworm-slim (missing from the slim base image).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libffi8 \
     fonts-inter fonts-firacode \
+    libatomic1 \
     curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
