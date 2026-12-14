@@ -50,6 +50,9 @@
         {% endif %}
         <a class="btn secondary" href="/business/{{ business_id }}/report?format=pdf" style="font-size:0.82rem;">Download PDF</a>
         <a class="btn secondary" href="/opportunities.csv" style="font-size:0.82rem;">Download CSV</a>
+        <form method="post" action="/business/{{ business_id }}/process" style="display:inline; margin:0;">
+          <button class="btn secondary" type="submit" style="font-size:0.82rem;" title="Re-run all detectors and regenerate the score">🔄 Re-process</button>
+        </form>
       </div>
     </div>
     {% endif %}
