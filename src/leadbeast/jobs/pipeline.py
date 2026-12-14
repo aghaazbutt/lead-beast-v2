@@ -295,7 +295,15 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
                     "state": nrm.state,
                     "postcode": nrm.postcode,
                 },
-                trade=next(iter((p.get("trade_tags") or {}).values()), None),
+                # Prefer OSM trade_tags dict ({"shop":"plumber"} → "plumber"),
+                # fall back to the first Overture leaf category string from
+                # payload.categories, else None. Without the Overture branch
+                # every Overture-sourced business had trade=NULL, which broke
+                # nearby_peers() (peers query joins on trade equality).
+                trade=(
+                    next(iter((p.get("trade_tags") or {}).values()), None)
+                    or next(iter(p.get("categories") or []), None)
+                ),
                 lat=lat_v,
                 lng=lng_v,
                 geocoded_at=now() if lat_v and lng_v else None,
