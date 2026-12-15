@@ -177,7 +177,19 @@ async def _llm_candidates(name: str, city: str, state: str) -> list[str]:
 async def _verify_candidate(
     url: str, phone_last7: str | None, name_tokens: set[str]
 ) -> bool:
-    """Fetch the candidate root and check that it looks like the right business."""
+    """Fetch the candidate root. Accept ONLY under strict evidence.
+
+    Strict rules (any one is sufficient):
+    1. Page body contains the exact phone-last-7 digits.
+    2. Page body contains ALL distinctive name tokens (length ≥4, excluding
+       generic trade words). "Premier Roofing Restorations" → must contain
+       all three of {"premier","roofing","restorations"} — not just one,
+       which previously matched any random roofing company's marketing text.
+
+    A candidate that passes neither is discarded. Prevents the LLM from
+    quietly fabricating a "verified" domain that doesn't actually belong to
+    the business.
+    """
     try:
         async with httpx.AsyncClient(
             timeout=12.0,
@@ -192,10 +204,15 @@ async def _verify_candidate(
     body = r.text.lower()
     if phone_last7 and phone_last7 in re.sub(r"[^0-9]", "", body):
         return True
-    if name_tokens:
-        hit = sum(1 for t in name_tokens if len(t) >= 4 and t in body)
-        if hit >= max(1, len(name_tokens) // 2):
-            return True
+    # Require ALL distinctive name tokens — strip generic trade words that
+    # any competitor's site would match.
+    _generic = {"roofing", "roofer", "plumbing", "plumber", "hvac",
+                "electrician", "electrical", "construction", "contractor",
+                "landscaping", "cleaning", "dental", "services",
+                "the", "and", "inc", "llc", "co", "of", "a", "an"}
+    distinctive = {t for t in name_tokens if len(t) >= 4 and t not in _generic}
+    if distinctive and all(t in body for t in distinctive):
+        return True
     return False
 
 
