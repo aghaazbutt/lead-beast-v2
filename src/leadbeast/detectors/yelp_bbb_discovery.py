@@ -71,25 +71,23 @@ async def _get(client: httpx.AsyncClient, url: str) -> str | None:
     return None
 
 
-async def _yelp_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> str | None:
-    """Find the Yelp listing for the business and return its outbound website."""
+async def _yelp_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> tuple[str | None, str | None]:
+    """Return (website_url, listing_html) from the business's Yelp listing."""
     search_url = (
         f"https://www.yelp.com/search?find_desc={quote_plus(name)}"
         f"&find_loc={quote_plus(f'{city}, {state}')}"
     )
     search_html = await _get(client, search_url)
     if not search_html:
-        return None
-    # First biz link on Yelp: /biz/<slug>
+        return None, None
     m = re.search(r'href="(/biz/[^"]+)"', search_html)
     if not m:
-        return None
+        return None, None
     biz_url = f"https://www.yelp.com{m.group(1).split('?')[0]}"
     biz_html = await _get(client, biz_url)
     if not biz_html:
-        return None
-    # Yelp's "Business website" link — the outbound URL is wrapped in
-    # yelp.com/biz_redir?url=<encoded>&...
+        return None, None
+    website = None
     for pat in (
         r'yelp\.com/biz_redir\?url=([^"&]+)',
         r'"website":\s*"([^"]+)"',
@@ -100,37 +98,28 @@ async def _yelp_candidate(client: httpx.AsyncClient, name: str, city: str, state
             from urllib.parse import unquote
             raw = unquote(m.group(1))
             if raw.startswith("http"):
-                return raw
-    return None
+                website = raw
+                break
+    return website, biz_html
 
 
-async def _yp_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> str | None:
-    """Find the YellowPages listing + extract the outbound website link.
-
-    YP search URL: /search?search_terms=<name>&geo_location_terms=<city, state>
-    Each result links to /<slug>/mip/<slug>-<id>. The MIP page shows a
-    "Visit Website" button whose href is the business's real URL (wrapped
-    in a trackable shortener for some listings).
-    """
+async def _yp_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> tuple[str | None, str | None]:
+    """Return (website_url, listing_html) from the YellowPages MIP page."""
     search_url = (
         f"https://www.yellowpages.com/search?search_terms={quote_plus(name)}"
         f"&geo_location_terms={quote_plus(f'{city}, {state}')}"
     )
     search_html = await _get(client, search_url)
     if not search_html:
-        return None
-    # First MIP link — /<city>/mip/<slug>-<id>
+        return None, None
     m = re.search(r'href="(/[^"]+/mip/[^"]+)"', search_html)
     if not m:
-        return None
+        return None, None
     mip_url = f"https://www.yellowpages.com{m.group(1).split('?')[0]}"
     mip_html = await _get(client, mip_url)
     if not mip_html:
-        return None
-    # YP exposes the outbound website in two common shapes:
-    #  1. <a ... class="website-link" ... href="https://realsite.com">
-    #  2. <a ... track-visit-website" ... href="https://realsite.com">
-    # Older listings wrap via /gourl?... but the destination is in a data- attr.
+        return None, None
+    website = None
     for pat in (
         r'class="[^"]*(?:website-link|track-visit-website)[^"]*"[^>]*href="([^"]+)"',
         r'data-analytics="[^"]*website[^"]*"[^>]*href="([^"]+)"',
@@ -138,12 +127,13 @@ async def _yp_candidate(client: httpx.AsyncClient, name: str, city: str, state: 
     ):
         m = re.search(pat, mip_html, re.IGNORECASE)
         if m:
-            return m.group(1)
-    return None
+            website = m.group(1)
+            break
+    return website, mip_html
 
 
-async def _bbb_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> str | None:
-    """Find the BBB listing and extract the outbound website link."""
+async def _bbb_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> tuple[str | None, str | None]:
+    """Return (website_url, listing_html) from the BBB business profile."""
     search_url = (
         f"https://www.bbb.org/search?find_country=USA"
         f"&find_entity=&find_id=&find_text={quote_plus(name)}"
@@ -151,23 +141,23 @@ async def _bbb_candidate(client: httpx.AsyncClient, name: str, city: str, state:
     )
     search_html = await _get(client, search_url)
     if not search_html:
-        return None
-    # First business profile link — bbb.org/us/<state>/<city>/profile/<...>
+        return None, None
     m = re.search(r'href="(https?://www\.bbb\.org/us/[^"]+/profile/[^"]+)"', search_html)
     if not m:
-        return None
+        return None, None
     biz_html = await _get(client, m.group(1))
     if not biz_html:
-        return None
-    # BBB shows a "Website" link with rel="noopener" to the business's URL
+        return None, None
+    website = None
     for pat in (
         r'href="(https?://(?!(?:www\.)?bbb\.org)[^"]+)"[^>]*>\s*(?:Visit Website|Website)',
         r'<a[^>]*data-event-name="BusinessWebsite"[^>]*href="([^"]+)"',
     ):
         m = re.search(pat, biz_html, re.IGNORECASE)
         if m:
-            return m.group(1)
-    return None
+            website = m.group(1)
+            break
+    return website, biz_html
 
 
 async def _verify_candidate(
@@ -198,11 +188,64 @@ async def _verify_candidate(
     return bool(distinctive) and all(t in body for t in distinctive)
 
 
+_PHONE_RE = re.compile(r"(?:\+?1[\s\-.]?)?\(?([2-9]\d{2})\)?[\s\-.]?([2-9]\d{2})[\s\-.]?(\d{4})")
+_REVIEW_COUNT_RE = re.compile(r"(\d[\d,]{0,7})\s*(?:reviews?|ratings?)", re.IGNORECASE)
+_RATING_RE = re.compile(r"\"ratingValue\"\s*[:=]\s*\"?([0-5](?:\.\d)?)")
+_HOURS_RE = re.compile(r"\b(hours?\s+of\s+operation|open\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|closed|open\s+now|open\s+24\s+hours)\b", re.IGNORECASE)
+_YEARS_RE = re.compile(r"(?:in\s+business|established|serving.*since|since)\s+(?:for\s+)?(?:(\d{1,3})\s+years?|(\d{4}))", re.IGNORECASE)
+
+
+def _parse_listing_facts(html: str) -> dict:
+    """Pull phone, review_count, rating, hours_present, years from a listing
+    page's HTML. Pure regex — no LLM, no inference. Only fields the page
+    literally shows get returned.
+    """
+    out: dict = {}
+    m = _PHONE_RE.search(html)
+    if m:
+        out["phone_e164"] = f"+1{m.group(1)}{m.group(2)}{m.group(3)}"
+    m = _REVIEW_COUNT_RE.search(html)
+    if m:
+        try:
+            c = int(m.group(1).replace(",", ""))
+            if 0 < c < 500_000:
+                out["review_count"] = c
+        except ValueError:
+            pass
+    m = _RATING_RE.search(html)
+    if m:
+        try:
+            r = float(m.group(1))
+            if 0 <= r <= 5:
+                out["rating"] = r
+        except ValueError:
+            pass
+    if _HOURS_RE.search(html):
+        out["hours_present"] = True
+    m = _YEARS_RE.search(html)
+    if m:
+        if m.group(1):
+            try: out["years_in_business"] = int(m.group(1))
+            except ValueError: pass
+        elif m.group(2):
+            try:
+                from datetime import datetime
+                out["years_in_business"] = max(0, datetime.now().year - int(m.group(2)))
+            except (ValueError, OverflowError):
+                pass
+    return out
+
+
 @detector
 class YelpBbbDiscovery(Detector):
     name = "yelp_bbb_discovery"
-    version = "1"
-    produces = ("has_website",)
+    version = "2"  # bumped — extracts phone/reviews/hours/years in addition to website
+    produces = (
+        "has_website",
+        "review_count",
+        "hours_present",
+        "years_in_business",
+    )
     needs_render = False
     cost_cents = 0
     window_days = 14
@@ -237,12 +280,56 @@ class YelpBbbDiscovery(Detector):
                          "Accept-Language": "en-US,en;q=0.9"},
                 follow_redirects=True,
             ) as client:
-                yelp_url = await _yelp_candidate(client, ctx.name, city, state)
-                yp_url = await _yp_candidate(client, ctx.name, city, state)
-                bbb_url = await _bbb_candidate(client, ctx.name, city, state)
+                yelp_url, yelp_html = await _yelp_candidate(client, ctx.name, city, state)
+                yp_url, yp_html = await _yp_candidate(client, ctx.name, city, state)
+                bbb_url, bbb_html = await _bbb_candidate(client, ctx.name, city, state)
         except Exception as e:
             logger.info("yelp_bbb_discovery.search_failed", error=str(e))
             return DetectorResult(events=events, cost_cents=0)
+
+        # For each source that returned HTML, extract and emit the facts it
+        # publishes (phone, review count, hours, years) — no faked data; only
+        # what's literally on the listing page. These emit regardless of
+        # whether a website was also found, so a YP listing without a website
+        # link still yields review_count etc.
+        for source_tag, listing_html in (
+            ("yelp", yelp_html),
+            ("yellowpages", yp_html),
+            ("bbb", bbb_html),
+        ):
+            if not listing_html:
+                continue
+            facts = _parse_listing_facts(listing_html)
+            if facts.get("phone_e164"):
+                # Only backfill phone to business.phone_e164 if the listing's
+                # phone matches the business's existing one (sanity) OR the
+                # business has no phone at all.
+                try:
+                    async with session_scope() as s:
+                        biz = await s.get(Business, ctx.business_id)
+                        if biz is not None and not biz.phone_e164:
+                            biz.phone_e164 = facts["phone_e164"]
+                except Exception as e:
+                    logger.warning("yelp_bbb_discovery.phone_persist_failed",
+                                   business_id=str(ctx.business_id), error=str(e))
+            if facts.get("review_count"):
+                events.append(self.ev(
+                    ctx, signal="review_count", state="observed_yes",
+                    value={"count": facts["review_count"], "rating": facts.get("rating")},
+                    source=source_tag, confidence="high",
+                ))
+            if facts.get("hours_present"):
+                events.append(self.ev(
+                    ctx, signal="hours_present", state="observed_yes",
+                    value={"marker": "listing_page"},
+                    source=source_tag, confidence="medium",
+                ))
+            if facts.get("years_in_business") is not None:
+                events.append(self.ev(
+                    ctx, signal="years_in_business", state="observed_yes",
+                    value={"years": facts["years_in_business"]},
+                    source=source_tag, confidence="medium",
+                ))
 
         for candidate, source_tag in (
             (yelp_url, "yelp"),
