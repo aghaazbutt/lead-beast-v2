@@ -607,6 +607,12 @@ async def score_business(
     )
     result = score_fn(facts, pack, campaign_id=campaign_id)
 
+    # DB check constraint score_cls_enum only allows A/B/C/D/review. The
+    # scoring engine emits "R" for a failed gate (and the enum/UI accepts
+    # both). Translate at the persistence boundary so every reprocess
+    # doesn't silently roll back on the INSERT. Was the root cause of
+    # "evidence never refreshes after re-process" across every business.
+    cls_for_db = "review" if result.cls == "R" else result.cls
     snap = ScoreSnapshot(
         business_id=business_id,
         campaign_id=campaign_id,
@@ -618,7 +624,7 @@ async def score_business(
         coverage=result.coverage,
         confidence=result.confidence,
         total=result.total,
-        cls=result.cls,
+        cls=cls_for_db,
         reasons=[r.model_dump(mode="json") for r in result.reasons],
         gap_types=sorted(result.gap_types),
     )
