@@ -125,9 +125,11 @@ async def _google_fetch(query: str) -> tuple[str | None, str | None]:
 async def _verify_candidate_site(
     url: str, phone_last7: str | None, name_tokens: set[str]
 ) -> bool:
-    """Fetch candidate root; accept only if the page content actually ties
-    back to the business (phone-last-7 OR half+ of its name tokens). Prevents
-    us from stamping any random first-result domain as "the website"."""
+    """Strict: when the business has a phone, that phone MUST appear on the
+    page. Fallback (no phone) requires ALL distinctive name tokens — same
+    rules as website_discovery._verify_candidate (kept in sync so neither
+    detector can save a different-business's domain).
+    """
     try:
         async with httpx.AsyncClient(
             timeout=12.0,
@@ -139,14 +141,16 @@ async def _verify_candidate_site(
         return False
     if r.status_code < 200 or r.status_code >= 400:
         return False
+    body_digits = re.sub(r"[^0-9]", "", r.text)
     body = r.text.lower()
-    if phone_last7 and phone_last7 in re.sub(r"[^0-9]", "", body):
-        return True
-    if name_tokens:
-        hit = sum(1 for t in name_tokens if len(t) >= 4 and t in body)
-        if hit >= max(1, len(name_tokens) // 2):
-            return True
-    return False
+    if phone_last7:
+        return phone_last7 in body_digits
+    _generic = {"roofing", "roofer", "plumbing", "plumber", "hvac",
+                "electrician", "electrical", "construction", "contractor",
+                "landscaping", "cleaning", "dental", "services",
+                "the", "and", "inc", "llc", "co", "of", "a", "an"}
+    distinctive = {t for t in name_tokens if len(t) >= 4 and t not in _generic}
+    return bool(distinctive) and all(t in body for t in distinctive)
 
 
 @detector

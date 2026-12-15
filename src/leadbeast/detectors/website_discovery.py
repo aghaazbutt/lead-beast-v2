@@ -254,19 +254,22 @@ async def _verify_candidate(
         return False
     if r.status_code < 200 or r.status_code >= 400:
         return False
+    body_digits = re.sub(r"[^0-9]", "", r.text)
     body = r.text.lower()
-    if phone_last7 and phone_last7 in re.sub(r"[^0-9]", "", body):
-        return True
-    # Require ALL distinctive name tokens — strip generic trade words that
-    # any competitor's site would match.
+    # Phone match is the strongest single signal. When we have a phone, it
+    # MUST match — a site that doesn't display the business's own phone is
+    # almost certainly not the business's site, no matter how well the
+    # name tokens match.
+    if phone_last7:
+        return phone_last7 in body_digits
+    # No phone to match against: require ALL distinctive name tokens
+    # (minus generic trade words any competitor would have).
     _generic = {"roofing", "roofer", "plumbing", "plumber", "hvac",
                 "electrician", "electrical", "construction", "contractor",
                 "landscaping", "cleaning", "dental", "services",
                 "the", "and", "inc", "llc", "co", "of", "a", "an"}
     distinctive = {t for t in name_tokens if len(t) >= 4 and t not in _generic}
-    if distinctive and all(t in body for t in distinctive):
-        return True
-    return False
+    return bool(distinctive) and all(t in body for t in distinctive)
 
 
 @detector
