@@ -104,6 +104,44 @@ async def _yelp_candidate(client: httpx.AsyncClient, name: str, city: str, state
     return None
 
 
+async def _yp_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> str | None:
+    """Find the YellowPages listing + extract the outbound website link.
+
+    YP search URL: /search?search_terms=<name>&geo_location_terms=<city, state>
+    Each result links to /<slug>/mip/<slug>-<id>. The MIP page shows a
+    "Visit Website" button whose href is the business's real URL (wrapped
+    in a trackable shortener for some listings).
+    """
+    search_url = (
+        f"https://www.yellowpages.com/search?search_terms={quote_plus(name)}"
+        f"&geo_location_terms={quote_plus(f'{city}, {state}')}"
+    )
+    search_html = await _get(client, search_url)
+    if not search_html:
+        return None
+    # First MIP link — /<city>/mip/<slug>-<id>
+    m = re.search(r'href="(/[^"]+/mip/[^"]+)"', search_html)
+    if not m:
+        return None
+    mip_url = f"https://www.yellowpages.com{m.group(1).split('?')[0]}"
+    mip_html = await _get(client, mip_url)
+    if not mip_html:
+        return None
+    # YP exposes the outbound website in two common shapes:
+    #  1. <a ... class="website-link" ... href="https://realsite.com">
+    #  2. <a ... track-visit-website" ... href="https://realsite.com">
+    # Older listings wrap via /gourl?... but the destination is in a data- attr.
+    for pat in (
+        r'class="[^"]*(?:website-link|track-visit-website)[^"]*"[^>]*href="([^"]+)"',
+        r'data-analytics="[^"]*website[^"]*"[^>]*href="([^"]+)"',
+        r'<a\s+[^>]*href="(https?://(?!(?:www\.)?yellowpages\.com)[^"]+)"[^>]*>\s*(?:Visit Website|Website)',
+    ):
+        m = re.search(pat, mip_html, re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return None
+
+
 async def _bbb_candidate(client: httpx.AsyncClient, name: str, city: str, state: str) -> str | None:
     """Find the BBB listing and extract the outbound website link."""
     search_url = (
@@ -200,6 +238,7 @@ class YelpBbbDiscovery(Detector):
                 follow_redirects=True,
             ) as client:
                 yelp_url = await _yelp_candidate(client, ctx.name, city, state)
+                yp_url = await _yp_candidate(client, ctx.name, city, state)
                 bbb_url = await _bbb_candidate(client, ctx.name, city, state)
         except Exception as e:
             logger.info("yelp_bbb_discovery.search_failed", error=str(e))
@@ -207,6 +246,7 @@ class YelpBbbDiscovery(Detector):
 
         for candidate, source_tag in (
             (yelp_url, "yelp"),
+            (yp_url, "yellowpages"),
             (bbb_url, "bbb"),
         ):
             if not candidate:
