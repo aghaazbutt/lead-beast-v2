@@ -128,6 +128,52 @@ def _unwrap_ddg(href: str) -> str:
     return href
 
 
+async def _llm_candidates(name: str, city: str, state: str) -> list[str]:
+    """Ask Groq → Gemini for plausible candidate URLs. These are GUESSES; the
+    caller MUST still verify each with HTTP phone/name match before accepting.
+    """
+    try:
+        from leadbeast.ai.client import GeminiClient, GroqClient
+    except Exception:
+        return []
+    clients = []
+    for mk in (GroqClient, GeminiClient):
+        try:
+            c = mk()
+            if getattr(c, "api_key", ""):
+                clients.append(c)
+        except Exception:
+            pass
+    if not clients:
+        return []
+    prompt = (
+        f'List up to 5 plausible website URLs for the business "{name}" in '
+        f'{city}, {state}. Return ONLY a JSON array of strings like '
+        f'["example.com","example-roofing.com"]. No prose, no markdown.'
+    )
+    for c in clients:
+        try:
+            resp = await c.json(prompt, max_tokens=200)
+        except Exception as e:
+            logger.info("website_discovery.llm_guess_failed",
+                        client=c.name, error=str(e))
+            continue
+        urls: list[str] = []
+        if isinstance(resp, list):
+            urls = [str(x) for x in resp if isinstance(x, str)]
+        elif isinstance(resp, dict):
+            for key in ("urls", "candidates", "domains", "websites"):
+                if isinstance(resp.get(key), list):
+                    urls = [str(x) for x in resp[key] if isinstance(x, str)]
+                    break
+        urls = [u.strip() for u in urls if u and "." in u]
+        if urls:
+            logger.info("website_discovery.llm_candidates",
+                        client=c.name, count=len(urls))
+            return urls[:6]
+    return []
+
+
 async def _verify_candidate(
     url: str, phone_last7: str | None, name_tokens: set[str]
 ) -> bool:
@@ -179,8 +225,13 @@ class WebsiteDiscovery(Detector):
 
         hits = await _ddg_search(query)
         if not hits:
-            # Can't confirm or deny — stay silent, let the sweep retry later.
-            return DetectorResult(events=events, cost_cents=0)
+            # DDG blocked / empty. Fall back to asking an LLM for candidate
+            # domain guesses. The LLM is NOT a source of truth — every
+            # candidate is still verified by HTTP fetch below. If none
+            # verify, we emit nothing. No faked data gets through.
+            hits = await _llm_candidates(ctx.name, city, state)
+            if not hits:
+                return DetectorResult(events=events, cost_cents=0)
 
         phone_last7 = None
         if ctx.phone_e164:
