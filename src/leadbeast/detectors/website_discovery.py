@@ -128,9 +128,55 @@ def _unwrap_ddg(href: str) -> str:
     return href
 
 
-async def _llm_candidates(name: str, city: str, state: str) -> list[str]:
-    """Ask Groq → Gemini for plausible candidate URLs. These are GUESSES; the
-    caller MUST still verify each with HTTP phone/name match before accepting.
+_GENERIC_TRADE_WORDS = {
+    "roofing", "roofer", "plumbing", "plumber", "hvac", "electrician",
+    "electrical", "construction", "contractor", "landscaping", "cleaning",
+    "dental", "dentist", "medical", "services", "service",
+    "the", "and", "inc", "llc", "co", "of", "a", "an", "&",
+}
+
+
+def _rule_candidates(name: str, trade: str | None) -> list[str]:
+    """Enumerate the most common URL shapes small businesses use.
+
+    For "Premier Roofing & Restorations" with trade "roofing" we try:
+      premierroofing.com, premier-roofing.com, premierroofingservice.com,
+      premierroofingservices.com, premierroofinginc.com, premierroofing.net,
+      premierrestorations.com, premier-restorations.com, premier.com, …
+    One of these hits the real site for most SMBs in trades-service niches.
+    """
+    tokens = [t for t in re.split(r"[^A-Za-z0-9]+", name.lower()) if t and t not in _GENERIC_TRADE_WORDS]
+    if not tokens:
+        return []
+    first = tokens[0]
+    joined = "".join(tokens[:3])
+    hyphen = "-".join(tokens[:3])
+    trade_l = (trade or "").lower()
+    out: list[str] = []
+    for host in {first, joined, hyphen}:
+        if not host or len(host) < 3:
+            continue
+        for tld in ("com", "net"):
+            out.append(f"{host}.{tld}")
+            if trade_l and trade_l not in host:
+                out.append(f"{host}{trade_l}.{tld}")
+                out.append(f"{host}-{trade_l}.{tld}")
+                out.append(f"{host}{trade_l}service.{tld}")
+                out.append(f"{host}{trade_l}services.{tld}")
+                out.append(f"{host}{trade_l}inc.{tld}")
+    # Preserve order, dedupe
+    seen = set()
+    uniq: list[str] = []
+    for u in out:
+        if u not in seen:
+            seen.add(u)
+            uniq.append(u)
+    return uniq[:20]
+
+
+async def _llm_candidates(name: str, city: str, state: str, trade: str | None) -> list[str]:
+    """Ask Groq → Gemini for plausible candidate URLs. GUESSES only; every
+    candidate must still pass HTTP verification before it's accepted.
     """
     try:
         from leadbeast.ai.client import GeminiClient, GroqClient
@@ -146,14 +192,21 @@ async def _llm_candidates(name: str, city: str, state: str) -> list[str]:
             pass
     if not clients:
         return []
+    trade_hint = f" (trade: {trade})" if trade else ""
     prompt = (
-        f'List up to 5 plausible website URLs for the business "{name}" in '
-        f'{city}, {state}. Return ONLY a JSON array of strings like '
-        f'["example.com","example-roofing.com"]. No prose, no markdown.'
+        f'The business "{name}"{trade_hint} is located in {city}, {state}.\n'
+        f'List up to 15 plausible website URLs for this business. Include:\n'
+        f'  - the business name as one word .com and .net\n'
+        f'  - with and without the trade word\n'
+        f'  - common SMB patterns: nameservice.com, name-trade.com, '
+        f'nameinc.com, name-and-trade.com\n'
+        f'  - any website you specifically know this business uses\n'
+        f'Return ONLY a JSON array of strings like ["a.com","b.net"]. '
+        f'No prose, no markdown, no commentary.'
     )
     for c in clients:
         try:
-            resp = await c.json(prompt, max_tokens=200)
+            resp = await c.json(prompt, max_tokens=400)
         except Exception as e:
             logger.info("website_discovery.llm_guess_failed",
                         client=c.name, error=str(e))
@@ -170,7 +223,7 @@ async def _llm_candidates(name: str, city: str, state: str) -> list[str]:
         if urls:
             logger.info("website_discovery.llm_candidates",
                         client=c.name, count=len(urls))
-            return urls[:6]
+            return urls[:15]
     return []
 
 
@@ -242,11 +295,24 @@ class WebsiteDiscovery(Detector):
 
         hits = await _ddg_search(query)
         if not hits:
-            # DDG blocked / empty. Fall back to asking an LLM for candidate
-            # domain guesses. The LLM is NOT a source of truth — every
-            # candidate is still verified by HTTP fetch below. If none
-            # verify, we emit nothing. No faked data gets through.
-            hits = await _llm_candidates(ctx.name, city, state)
+            # DDG blocked / empty. Build candidates two ways:
+            #   1. LLM-suggested URLs (Groq → Gemini), up to 15.
+            #   2. Rule-based variants from the name + trade — the common
+            #      {name}.com, {name}{trade}.com, {name}service.com shapes
+            #      the LLM often misses for the right business.
+            # Neither is a source of truth; every candidate still has to
+            # pass the HTTP verification below.
+            llm_hits = await _llm_candidates(ctx.name, city, state, ctx.trade)
+            rule_hits = _rule_candidates(ctx.name, ctx.trade)
+            # Dedupe while preserving LLM ordering first
+            seen: set[str] = set()
+            hits = []
+            for u in llm_hits + rule_hits:
+                h = _root_domain(u) or u
+                if h in seen:
+                    continue
+                seen.add(h)
+                hits.append(u)
             if not hits:
                 return DetectorResult(events=events, cost_cents=0)
 
@@ -261,7 +327,10 @@ class WebsiteDiscovery(Detector):
             if t.lower() not in {"the", "and", "inc", "llc", "co", "of"}
         }
 
-        for url in hits[:8]:
+        # Try up to 30 candidates — rule-based variants are cheap HEAD checks
+        # and give us a better shot at finding the real site when the LLM
+        # misses it.
+        for url in hits[:30]:
             dom = _root_domain(url)
             if not dom or _is_blocked(dom):
                 continue
