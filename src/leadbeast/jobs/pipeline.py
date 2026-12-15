@@ -416,29 +416,69 @@ _DB_DETECTORS = [TrendReviewPace()]
 
 
 async def detect_signals(session: AsyncSession, *, business_id: UUID) -> int:
-    """Run every detector on a business, persist evidence_event rows. Returns event count."""
+    """Run every detector on a business, persist evidence_event rows. Returns event count.
+
+    Two-stage execution so discovery detectors (which write business.domain
+    in their own session_scope) actually get picked up by the detectors that
+    need the domain:
+
+      Stage 1 — DISCOVERY: WebsiteDiscovery, YelpBbbDiscovery, GoogleFetch.
+                These run first and may save business.domain / phone_e164.
+      Stage 2 — PROBES: everything else (WebsitePresence, WebsiteContacts,
+                WebsiteQuality, SchemaPresence, …). Context is rebuilt from
+                the DB after Stage 1 so these see the just-saved domain and
+                emit real evidence instead of the empty-domain observed_no.
+
+    Before the split, all 17 detectors ran in one asyncio.gather() with a
+    context built once at the top. WebsitePresence always saw ctx.domain =
+    NULL and emitted has_website=observed_no even after WebsiteDiscovery
+    had just saved the real domain. The draft then said "no website I can
+    find" about a business whose site we literally just discovered.
+    """
     biz = await session.get(Business, business_id)
     if biz is None:
         return 0
 
-    ctx = DetectorContext(
-        business_id=biz.id,
-        name=biz.canonical_name,
-        domain=biz.domain,
-        website=f"https://{biz.domain}" if biz.domain else None,
-        phone_e164=biz.phone_e164,
-        address=biz.address,
-        trade=biz.trade,
-        raw={"osm_tags": {}},  # richer OSM tags land in a future migration
-    )
+    def _ctx_for(b: Business) -> DetectorContext:
+        return DetectorContext(
+            business_id=b.id,
+            name=b.canonical_name,
+            domain=b.domain,
+            website=f"https://{b.domain}" if b.domain else None,
+            phone_e164=b.phone_e164,
+            address=b.address,
+            trade=b.trade,
+            raw={"osm_tags": {}},
+        )
+
+    discovery_names = {"website_discovery", "yelp_bbb_discovery", "google_fetch"}
+    discovery_dets = [d for d in _DETECTORS if d.name in discovery_names]
+    probe_dets = [d for d in _DETECTORS if d.name not in discovery_names]
 
     import asyncio
 
     run_started = now()
-    results = await asyncio.gather(
-        *[d.run(ctx) for d in _DETECTORS],
+
+    # Stage 1 — discovery may update business.domain in its own session
+    ctx = _ctx_for(biz)
+    discovery_results = await asyncio.gather(
+        *[d.run(ctx) for d in discovery_dets],
         return_exceptions=True,
     )
+
+    # Refresh biz so any domain/phone the discovery detectors committed in
+    # their own session_scope() is visible to this one.
+    await session.refresh(biz)
+    ctx = _ctx_for(biz)
+
+    # Stage 2 — probes with the fresh context
+    probe_results = await asyncio.gather(
+        *[d.run(ctx) for d in probe_dets],
+        return_exceptions=True,
+    )
+
+    results = list(discovery_results) + list(probe_results)
+    _DETECTORS_ORDERED = list(discovery_dets) + list(probe_dets)
 
     # DB-session detectors run sequentially after the HTTP ones so their
     # history query sees the fresh evidence rows the pipeline just added.
@@ -448,7 +488,7 @@ async def detect_signals(session: AsyncSession, *, business_id: UUID) -> int:
             db_results.append(await d.run_with_session(ctx, session))  # type: ignore[attr-defined]
         except Exception as e:
             db_results.append(e)
-    all_detectors = list(_DETECTORS) + list(_DB_DETECTORS)
+    all_detectors = _DETECTORS_ORDERED + list(_DB_DETECTORS)
     all_results = list(results) + db_results
 
     total_events = 0
