@@ -119,29 +119,45 @@
 
       <div class="data-table">
         <div class="flex-between" style="padding:12px 14px; border-bottom:1px solid var(--border-soft);">
-          <div class="card__title">Evidence <span class="sub">· Every claim shows its source and age</span></div>
+          <div class="card__title">Evidence <span class="sub">· {{ evidence|length }} claim{{ 's' if evidence|length != 1 else '' }}; every one shows source + age</span></div>
+          <div class="row" style="gap:6px; align-items:center;">
+            <input type="search" id="ev-filter" placeholder="Filter by signal or source…"
+                   oninput="document.querySelectorAll('.evidence-row').forEach(r=>{const q=this.value.toLowerCase();r.style.display=!q||r.textContent.toLowerCase().includes(q)?'':'none';});"
+                   style="padding:6px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px;">
+            <select id="ev-state-filter"
+                    onchange="const s=this.value;document.querySelectorAll('.evidence-row').forEach(r=>{r.style.display=!s||r.dataset.state===s?'':'none';});"
+                    style="padding:6px 8px; border:1px solid var(--border); border-radius:6px; font-size:12px;">
+              <option value="">All states</option>
+              <option value="observed_yes">Observed yes</option>
+              <option value="observed_no">Observed no</option>
+              <option value="not_detected">Not detected</option>
+              <option value="inferred">Inferred</option>
+              <option value="unknown">Unknown</option>
+              <option value="conflicting">Conflicting</option>
+              <option value="stale">Stale</option>
+            </select>
+          </div>
         </div>
         <div class="data-table__head" style="grid-template-columns: 1.5fr 1fr 1.6fr 70px;">
           <div>Signal</div><div>State</div><div>Source</div><div>Age</div>
         </div>
-        {% for e in evidence[:20] %}
-        <div class="evidence-row">
-          <div><strong>{{ e.signal | plain }}</strong></div>
-          <div>
-            {% set state_cls = {
-              'observed_yes':'ok','observed_no':'strong','manually_verified':'ok',
-              'not_detected':'medium','inferred':'check','conflicting':'medium',
-              'stale':'weak'
-            }.get(e.state, 'weak') %}
-            <span class="strength-chip {{ state_cls }}">{{ e.state|replace('_',' ')|title }}</span>
+        <div id="ev-list" style="max-height:600px; overflow-y:auto;">
+          {% for e in evidence %}
+          <div class="evidence-row" data-state="{{ e.state }}" data-source="{{ e.source }}">
+            <div><strong>{{ e.signal | plain }}</strong></div>
+            <div>
+              {% set state_cls = {
+                'observed_yes':'ok','observed_no':'strong','manually_verified':'ok',
+                'not_detected':'medium','inferred':'check','conflicting':'medium',
+                'stale':'weak'
+              }.get(e.state, 'weak') %}
+              <span class="strength-chip {{ state_cls }}">{{ e.state|replace('_',' ')|title }}</span>
+            </div>
+            <div class="hint">{% if e.source_url %}<a href="{{ e.source_url }}" target="_blank" rel="noopener">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}</div>
+            <div class="hint">{{ e.age_days }}d</div>
           </div>
-          <div class="hint">{% if e.source_url %}<a href="{{ e.source_url }}" target="_blank" rel="noopener">{{ e.source }}</a>{% else %}{{ e.source }}{% endif %}</div>
-          <div class="hint">{{ e.age_days }}d</div>
+          {% endfor %}
         </div>
-        {% endfor %}
-        {% if evidence|length > 20 %}
-        <div class="data-table__footer text-right">… and {{ evidence|length - 20 }} more signals</div>
-        {% endif %}
       </div>
 
       {% if problems %}
