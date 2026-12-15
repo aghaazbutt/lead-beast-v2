@@ -25,10 +25,12 @@ COPY src /app/src
 RUN uv sync --frozen --no-dev --no-install-project
 RUN uv sync --frozen --no-dev
 
-# Playwright needs the actual browser binary + its native deps. The website
-# discovery detector + the Yelp/LinkedIn/Facebook research tasks all launch
-# headless Chromium from the worker container.
-RUN uv run playwright install --with-deps chromium
+# Chromium install removed — both Google Search and DuckDuckGo captcha-wall
+# EC2 IPs regardless, so the Playwright path never produced useful data in
+# prod. The remaining detectors (LLM candidates + rule variants + Yelp/BBB
+# via httpx) do real work. If/when we move to a residential proxy or run
+# research tasks that need a real browser, add this back as a separate
+# worker image.
 
 COPY alembic /app/alembic
 COPY alembic.ini /app/
