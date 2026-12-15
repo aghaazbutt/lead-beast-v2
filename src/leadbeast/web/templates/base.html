@@ -8,7 +8,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', path='/css/leadbeast.css') }}">
-  <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
+  <!-- htmx MUST load synchronously (no defer): hx-trigger="load" on
+       elements nested inside a card/panel can fire before a deferred
+       script has initialised, leaving the panel permanently blank
+       (eg. Agent insights on Business 360). -->
+  <script src="https://unpkg.com/htmx.org@2.0.3"></script>
   <script src="{{ url_for('static', path='/js/ui.js') }}" defer></script>
   {% block head_extra %}{% endblock %}
 </head>

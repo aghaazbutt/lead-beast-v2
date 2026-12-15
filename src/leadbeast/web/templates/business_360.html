@@ -74,6 +74,21 @@
   {% endif %}
 </div>
 
+<!-- Operator manual override: paste the real website when auto-detection
+     missed it. The next Re-process picks it up and probes it normally. -->
+<div class="card--outlined-blue" style="margin-top:12px;">
+  <form method="post" action="/business/{{ business_id }}/set-website"
+        class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+    <label for="setweb_{{ business_id }}" style="font-weight:600;">Website:</label>
+    <input type="text" id="setweb_{{ business_id }}" name="domain"
+           value="{{ business.domain or '' }}"
+           placeholder="example.com (auto-detected: {{ business.domain or 'none' }})"
+           style="flex:1 1 300px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
+    <button class="btn btn--primary btn--sm" type="submit">Set &amp; re-probe</button>
+    <span class="hint" style="font-size:12px;">Overrides the auto-discovered domain. Next re-process will probe it.</span>
+  </form>
+</div>
+
 {% if not snapshot %}
 <div class="card--outlined-blue" style="text-align:center;">
   <h2>This business hasn't been processed yet</h2>

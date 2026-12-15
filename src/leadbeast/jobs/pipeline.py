@@ -52,6 +52,7 @@ from leadbeast.detectors.google_fetch import GoogleFetch
 from leadbeast.detectors.website_contacts import WebsiteContacts
 from leadbeast.detectors.website_discovery import WebsiteDiscovery
 from leadbeast.detectors.website_presence import WebsitePresence
+from leadbeast.detectors.yelp_bbb_discovery import YelpBbbDiscovery
 from leadbeast.detectors.website_quality import WebsiteQuality
 from leadbeast.evidence.fold import resolve
 from leadbeast.evidence.freshness import freshness_for
@@ -379,6 +380,11 @@ _DETECTORS = [
     # Runs AFTER WebsitePresence so it only fires when the business has no
     # domain at all. Backfills business.domain via a real-browser DDG search.
     WebsiteDiscovery(),
+    # Also only fires when domain is still empty; checks the business's Yelp
+    # + BBB listing pages for a published website link. Those directories
+    # don't captcha-wall EC2 IPs the way Google/DDG do, and SMBs usually
+    # have their real URL listed.
+    YelpBbbDiscovery(),
     # One Google Search per business — populates has_website (via first
     # organic result), review_count + rating (knowledge panel), hours_present,
     # and listing_claimed (presence/absence of "Claim this business" link).

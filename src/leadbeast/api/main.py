@@ -780,6 +780,40 @@ async def business_generate_draft(request: Request, business_id: str) -> HTMLRes
     return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 
+@app.post("/business/{business_id}/set-website", response_class=HTMLResponse)
+async def business_set_website(
+    request: Request, business_id: str, domain: str = Form(...),
+) -> HTMLResponse:
+    """Operator manual override — paste the real website when auto-discovery
+    missed it. Normalises to a bare root domain (strips scheme/path) and
+    saves to business.domain. The next /process run will probe it like any
+    other domain and emit real has_website evidence."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import update
+    from urllib.parse import urlparse
+    from leadbeast.core.models import Business as _Business
+    raw = (domain or "").strip()
+    if not raw:
+        return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if "." not in host:
+        return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+    try:
+        async with session_scope() as s:
+            await s.execute(
+                update(_Business).where(_Business.id == UUID(business_id))
+                .values(domain=host)
+            )
+        logger.info("business.set_website.ok", business_id=business_id, domain=host)
+    except Exception as e:
+        logger.warning("business.set_website.error",
+                       business_id=business_id, error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
 @app.post("/business/{business_id}/process", response_class=HTMLResponse)
 async def business_process(request: Request, business_id: str) -> HTMLResponse:
     """Run detectors + score + audit for a single business from its 360 page."""
