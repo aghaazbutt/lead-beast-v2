@@ -49,6 +49,7 @@ from leadbeast.detectors.social_links import SocialLinks
 from leadbeast.detectors.trend_review_pace import TrendReviewPace
 from leadbeast.detectors.vitality import VitalityDetector
 from leadbeast.detectors.google_fetch import GoogleFetch
+from leadbeast.detectors.website_contacts import WebsiteContacts
 from leadbeast.detectors.website_discovery import WebsiteDiscovery
 from leadbeast.detectors.website_presence import WebsitePresence
 from leadbeast.detectors.website_quality import WebsiteQuality
@@ -384,6 +385,10 @@ _DETECTORS = [
     # Covers signals the other detectors leave at `unknown` when neither
     # Overture nor the site itself has the data.
     GoogleFetch(),
+    # Once a domain is set (by any of the above), scrape /, /contact,
+    # /about for emails + phones. Persists Contact rows + backfills
+    # business.phone_e164 so the dialer has a real recipient.
+    WebsiteContacts(),
     WebsiteQuality(),
     SchemaPresence(),
     MarketingStack(),
