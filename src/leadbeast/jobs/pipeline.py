@@ -34,6 +34,7 @@ from leadbeast.core.models import (
     SourceRecord,
 )
 from leadbeast.detectors.about_page_extractor import AboutPageExtractor
+from leadbeast.detectors.ai_site_facts import AiSiteFacts
 from leadbeast.detectors.agency.email_capture import EmailCapturePresent
 from leadbeast.detectors.agency.ssl_present import SSLPresent
 from leadbeast.detectors.base import DetectorContext
@@ -418,6 +419,10 @@ _DETECTORS = [
     HelpSeeking(),
     HiringPressure(),
     AboutPageExtractor(),  # Groq LLM extraction — replaces LinkedIn + YP research tasks
+    # Phase 2.2: LLM fallback for owner/years/services/team_size/booking_method
+    # — ONLY fires for signals AboutPageExtractor couldn't regex-match. Keeps
+    # regex precision + fills the gaps with LLM extraction that cites spans.
+    AiSiteFacts(),
     SiteHealth(),          # SSL Labs + PageSpeed + Wayback — Dev Spec S37/S39/S41
 ]
 
