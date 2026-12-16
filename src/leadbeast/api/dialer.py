@@ -90,12 +90,20 @@ class DialerRow:
     offer_value_high: float | None = None
 
 
-def _heat_for(cls: str, total: float) -> str:
+def _heat_for(cls: str, total: float, domain_confirmed: bool = True) -> str:
+    """Compute dial-priority heat. Phase 2.1: an auto-discovered but
+    unconfirmed domain downgrades the lead by one step (Hot → Warm,
+    Warm → Cold). The operator shouldn't pitch against evidence we
+    aren't sure belongs to this business — flipping the pill is a
+    visible cue to confirm or override before dialing."""
+    base = "Cold"
     if cls == "A" or total >= 60:
-        return "Hot"
-    if cls in ("B", "review") or total >= 40:
-        return "Warm"
-    return "Cold"
+        base = "Hot"
+    elif cls in ("B", "review") or total >= 40:
+        base = "Warm"
+    if not domain_confirmed:
+        return {"Hot": "Warm", "Warm": "Cold", "Cold": "Cold"}[base]
+    return base
 
 
 async def _visibility_cells(session: AsyncSession, business_id: UUID) -> list[VisibilityCell]:
@@ -357,7 +365,12 @@ async def dialer_queue(
             cls=snap.cls,
             total=float(snap.total),
             confidence=snap.confidence,
-            heat=_heat_for(snap.cls, float(snap.total)),
+            heat=_heat_for(
+                snap.cls, float(snap.total),
+                # Confirmed if operator / source_payload / merge_backfill;
+                # NULL (auto-discovered, pending) downgrades the heat.
+                domain_confirmed=(biz.domain_confirmed_by is not None),
+            ),
             draft_id=str(draft.id) if draft else None,
             draft_subject=draft.subject if draft else None,
             draft_body=draft.body if draft else None,

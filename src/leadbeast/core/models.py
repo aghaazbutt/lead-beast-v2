@@ -122,6 +122,16 @@ class Business(Base):
     canonical_name: Mapped[str] = mapped_column(String(300))
     phone_e164: Mapped[str | None] = mapped_column(String(20), index=True, nullable=True)
     domain: Mapped[str | None] = mapped_column(String(300), index=True, nullable=True)
+    # Phase 2.1 precision gate: tracks WHO vouched for the current domain.
+    #   'operator'       → human pasted + confirmed it
+    #   'source_payload' → came in directly from Overture/OSM/CSV
+    #   'merge_backfill' → copied in from a newer SourceRecord during merge
+    #   NULL             → auto-discovered by WebsiteDiscovery / YelpBbbDiscovery
+    #                      / GoogleFetch — pending operator OK
+    # Draft generator, dialer heat, and the PDF report all treat NULL as
+    # "do not cite as authoritative" so a wrong guess never becomes the
+    # business's identity until a human has eyeballed it.
+    domain_confirmed_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
     address: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     trade: Mapped[str | None] = mapped_column(String(100), nullable=True)
     size_band: Mapped[str] = mapped_column(String(30), default="unknown")

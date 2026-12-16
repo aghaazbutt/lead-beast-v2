@@ -283,6 +283,11 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
             # website" bug.
             if not existing.domain and nrm.domain:
                 existing.domain = nrm.domain
+                # Phase 2.1 precision gate: domain came from a source's
+                # payload (Overture/OSM/CSV), not from a guesser detector.
+                # Mark it 'merge_backfill' so the draft/dialer treat it
+                # as trustworthy without operator confirmation.
+                existing.domain_confirmed_by = "merge_backfill"
             if not existing.phone_e164 and nrm.phone_e164:
                 existing.phone_e164 = nrm.phone_e164
             new_lat = p.get("lat")
@@ -325,6 +330,11 @@ async def resolve_identities(session: AsyncSession) -> tuple[int, int]:
                 canonical_name=name,
                 phone_e164=nrm.phone_e164,
                 domain=nrm.domain,
+                # Phase 2.1 precision gate: new Business row, domain came
+                # directly from the source's payload — trust it (same as
+                # Hassan's model does). Discovery detectors DO NOT set
+                # this field, so their guessed domains stay NULL.
+                domain_confirmed_by=("source_payload" if nrm.domain else None),
                 address={
                     "street": nrm.street,
                     "city": nrm.city,

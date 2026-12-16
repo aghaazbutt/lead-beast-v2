@@ -348,11 +348,16 @@ class YelpBbbDiscovery(Detector):
                     source=source_tag, url=candidate,
                 )
                 continue
+            # Phase 2.1 precision gate: Yelp/BBB/YP scrape found + verified
+            # a candidate, but directory listings can point at the wrong
+            # merchant on common names. Leave domain_confirmed_by NULL
+            # until an operator confirms.
             try:
                 async with session_scope() as s:
                     biz = await s.get(Business, ctx.business_id)
                     if biz is not None and not biz.domain:
                         biz.domain = dom
+                        # Do NOT set domain_confirmed_by.
             except Exception as e:
                 logger.warning(
                     "yelp_bbb_discovery.persist_failed",

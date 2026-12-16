@@ -340,11 +340,19 @@ class WebsiteDiscovery(Detector):
             # Respect DDG: 1 req/sec between verifications
             if await _verify_candidate(url, phone_last7, name_tokens):
                 # Persist on the business row so the next run has it.
+                # Phase 2.1 precision gate: this detector GUESSED the URL
+                # (DDG → LLM → rule variants) then HTTP-verified it, but
+                # verification can still match the wrong business (seen
+                # with premierroofingrestoration.com for Premier Roofing
+                # & Restorations earlier). Leave domain_confirmed_by
+                # NULL so the draft/dialer/PDF treat it as pending until
+                # an operator clicks Confirm.
                 try:
                     async with session_scope() as s:
                         biz = await s.get(Business, ctx.business_id)
                         if biz is not None and not biz.domain:
                             biz.domain = dom
+                            # Do NOT set domain_confirmed_by — stays NULL.
                 except Exception as e:
                     logger.warning(
                         "website_discovery.persist_failed",

@@ -931,7 +931,8 @@ async def business_set_website(
         async with session_scope() as s:
             biz_uuid = UUID(business_id)
             await s.execute(
-                update(_Business).where(_Business.id == biz_uuid).values(domain=host)
+                update(_Business).where(_Business.id == biz_uuid)
+                .values(domain=host, domain_confirmed_by="operator")
             )
             await _emit_operator_evidence(
                 s, biz_uuid, "has_website",
@@ -944,6 +945,42 @@ async def business_set_website(
         logger.info("business.set_website.ok", business_id=business_id, domain=host)
     except Exception as e:
         logger.warning("business.set_website.error",
+                       business_id=business_id, error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/business/{business_id}/confirm-website", response_class=HTMLResponse)
+async def business_confirm_website(
+    request: Request, business_id: str,
+) -> HTMLResponse:
+    """Operator approves an auto-discovered domain. Flips
+    business.domain_confirmed_by from NULL → 'operator' so the draft,
+    dialer heat, and PDF stop treating it as pending. Also enqueues a
+    full re-converge in case the previous score/draft was generated
+    before anyone trusted the domain enough to use it in the opener."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import update
+    from leadbeast.core.models import Business as _Business
+    try:
+        biz_uuid = UUID(business_id)
+        async with session_scope() as s:
+            biz = await s.get(_Business, biz_uuid)
+            if biz is None or not biz.domain:
+                return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+            await s.execute(
+                update(_Business).where(_Business.id == biz_uuid)
+                .values(domain_confirmed_by="operator")
+            )
+            await _emit_operator_evidence(
+                s, biz_uuid, "has_website",
+                value={"domain": biz.domain, "confirmed_by": "operator"},
+            )
+            await _invalidate_stale_draft(s, biz_uuid)
+        await _trigger_full_reconverge(biz_uuid, triggered_by="confirm_website")
+        logger.info("business.confirm_website.ok",
+                    business_id=business_id, domain=biz.domain)
+    except Exception as e:
+        logger.warning("business.confirm_website.error",
                        business_id=business_id, error=str(e))
     return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 

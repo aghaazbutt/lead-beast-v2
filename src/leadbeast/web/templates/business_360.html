@@ -70,6 +70,15 @@
     <a class="btn" target="_blank" rel="noopener"
        href="https://www.google.com/search?q={{ business.canonical_name|urlencode }}"
        title="Google search this business in a new tab">🔍 Google</a>
+    {% if business.domain and not business.domain_confirmed_by %}
+    <form method="post" action="/business/{{ business_id }}/confirm-website" style="margin:0;">
+      <button class="btn btn--primary btn--sm" type="submit"
+              title="The domain '{{ business.domain }}' was auto-discovered. Click to confirm it's correct — flips the dialer heat, cleans the draft, re-runs the full score."
+              style="background:#F2C94C; color:#5B4100; border-color:#D1A832;">
+        ⏳ Confirm website
+      </button>
+    </form>
+    {% endif %}
     <form method="post" action="/business/{{ business_id }}/process" style="margin:0;">
       <button class="btn" type="submit" title="Re-run detectors and regenerate the score">Re-process</button>
     </form>

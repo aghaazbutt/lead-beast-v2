@@ -195,11 +195,15 @@ class GoogleFetch(Detector):
                     first_href, phone_last7, name_tokens
                 )
                 if verified:
+                    # Phase 2.1 precision gate: Google's first organic
+                    # result can still mis-point; leave domain_confirmed_by
+                    # NULL until the operator confirms.
                     try:
                         async with session_scope() as s:
                             biz = await s.get(Business, ctx.business_id)
                             if biz is not None and not biz.domain:
                                 biz.domain = host
+                                # Do NOT set domain_confirmed_by.
                     except Exception as e:
                         logger.warning(
                             "google_fetch.persist_failed",

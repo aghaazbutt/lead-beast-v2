@@ -51,6 +51,10 @@ class OpportunityRow:
     gap_summary: str
     status: str
     phone: str | None = None
+    # Phase 2.1 precision gate: when True, the template shows an ⏳
+    # icon next to the business name so the operator knows to review
+    # the auto-discovered domain before relying on it.
+    domain_pending: bool = False
 
 
 async def opportunity_rows(
@@ -132,6 +136,7 @@ async def opportunity_rows(
                 gap_summary=gap_summary,
                 status=biz.status,
                 phone=biz.phone_e164,
+                domain_pending=(biz.domain is not None and biz.domain_confirmed_by is None),
             )
         )
     return rows
