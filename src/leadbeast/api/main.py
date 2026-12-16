@@ -780,14 +780,41 @@ async def business_generate_draft(request: Request, business_id: str) -> HTMLRes
     return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 
+async def _emit_operator_evidence(
+    s, business_id: UUID, signal: str, value: dict, state: str = "observed_yes",
+) -> None:
+    """Write an evidence_event row tagged source='operator' so every reader
+    (report, dialer, draft generator, detector framework) sees the human's
+    input as authoritative. Without this, overriding business.domain just
+    quietly changes the field but the ledger still says has_website=observed_no
+    and the draft keeps claiming 'no website I can find'.
+    """
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import EvidenceEventModel
+    s.add(EvidenceEventModel(
+        id=new_id(),
+        business_id=business_id,
+        signal=signal,
+        state=state,
+        value=value,
+        source="operator",
+        source_url=None,
+        detector="operator_override",
+        detector_version="1",
+        confidence="high",
+        observed_at=now(),
+    ))
+
+
 @app.post("/business/{business_id}/set-website", response_class=HTMLResponse)
 async def business_set_website(
     request: Request, business_id: str, domain: str = Form(...),
 ) -> HTMLResponse:
     """Operator manual override — paste the real website when auto-discovery
-    missed it. Normalises to a bare root domain (strips scheme/path) and
-    saves to business.domain. The next /process run will probe it like any
-    other domain and emit real has_website evidence."""
+    missed it. Writes business.domain AND emits has_website=observed_yes from
+    source=operator so the evidence ledger (report, dialer, draft generator)
+    immediately stops claiming "no website found." Next Re-process runs the
+    HTTP probes and scrapes contacts from the operator-set URL."""
     from fastapi.responses import RedirectResponse
     from sqlalchemy import update
     from urllib.parse import urlparse
@@ -803,9 +830,13 @@ async def business_set_website(
         return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
     try:
         async with session_scope() as s:
+            biz_uuid = UUID(business_id)
             await s.execute(
-                update(_Business).where(_Business.id == UUID(business_id))
-                .values(domain=host)
+                update(_Business).where(_Business.id == biz_uuid).values(domain=host)
+            )
+            await _emit_operator_evidence(
+                s, biz_uuid, "has_website",
+                value={"domain": host, "set_by": "operator"},
             )
         logger.info("business.set_website.ok", business_id=business_id, domain=host)
     except Exception as e:
@@ -834,8 +865,15 @@ async def business_set_phone(
         return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
     try:
         async with session_scope() as s:
+            biz_uuid = UUID(business_id)
             await s.execute(
-                update(_Business).where(_Business.id == UUID(business_id)).values(phone_e164=e164)
+                update(_Business).where(_Business.id == biz_uuid).values(phone_e164=e164)
+            )
+            # Emit evidence so the dialer/report see the authoritative phone
+            # instead of whatever state the detectors last concluded.
+            await _emit_operator_evidence(
+                s, biz_uuid, "booking_or_call_capture",
+                value={"has_phone": True, "phone_e164": e164, "set_by": "operator"},
             )
         logger.info("business.set_phone.ok", business_id=business_id, phone=e164)
     except Exception as e:
@@ -869,12 +907,18 @@ async def business_add_contact(
                 )
             )).scalar_one_or_none()
             if existing is None:
+                biz_uuid = UUID(business_id)
                 s.add(_Contact(
-                    id=new_id(), business_id=UUID(business_id),
+                    id=new_id(), business_id=biz_uuid,
                     email=e, name=n, role=r, contact_type="email",
                     confidence=1.0,  # operator override = max confidence
                     source_url=None,
                 ))
+                # Mirror as email_contact evidence so report + draft see it
+                await _emit_operator_evidence(
+                    s, biz_uuid, "email_contact",
+                    value={"emails": [e], "role": r, "name": n, "set_by": "operator"},
+                )
                 logger.info("business.add_contact.ok", business_id=business_id, email=e)
             else:
                 # Update role/name if changed
