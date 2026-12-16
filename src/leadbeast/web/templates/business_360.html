@@ -86,50 +86,135 @@
   {% endif %}
 </div>
 
-<!-- Operator manual overrides. Auto-detection misses plenty — this block
-     lets the human paste the real website, phone, or add a contact. The
-     next Re-process picks up whatever's set and probes/validates it. -->
-<div class="card--outlined-blue" style="margin-top:12px; display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+<!-- Data verification card — one place to see every key fact + its trust
+     level (operator-verified / source-confirmed / auto-discovered pending
+     operator OK / missing) + override it. Writes also trigger a full
+     re-converge so dialer heat, draft, PDF, AI insights all catch up. -->
+{% set _conf = business.domain_confirmed_by %}
+{% set _conf_pill = {
+  'operator': ('✓ Operator-verified', 'ok'),
+  'source_payload': ('✓ From source feed', 'ok'),
+  'merge_backfill': ('✓ From source feed', 'ok'),
+  None: ('⏳ Auto-discovered — needs OK', 'warn')
+}[_conf] %}
+<div class="data-verify-card card--outlined-blue" style="margin-top:12px; padding:0;">
 
-  <form method="post" action="/business/{{ business_id }}/set-website"
-        class="row" style="gap:6px; flex-wrap:wrap; align-items:center;">
-    <label for="setweb_{{ business_id }}" style="font-weight:600; min-width:70px;">Website:</label>
-    <input type="text" id="setweb_{{ business_id }}" name="domain"
-           value="{{ business.domain or '' }}"
-           placeholder="example.com"
-           style="flex:1 1 220px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
-    <button class="btn btn--primary btn--sm" type="submit">Save</button>
-  </form>
+  <!-- WEBSITE row -->
+  <div class="data-verify-row" style="padding:14px 18px; border-bottom:1px solid var(--border-soft);">
+    <div class="flex-between" style="align-items:center; margin-bottom:6px;">
+      <div>
+        <strong>Website</strong>
+        {% if business.domain %}
+          <span class="strength-chip {{ _conf_pill[1] }}" style="margin-left:8px;">{{ _conf_pill[0] }}</span>
+        {% else %}
+          <span class="strength-chip weak" style="margin-left:8px;">— not set</span>
+        {% endif %}
+      </div>
+      <div class="row" style="gap:6px;">
+        {% if business.domain %}
+        <a class="btn btn--sm" target="_blank" rel="noopener"
+           href="https://{{ business.domain }}" title="Open the site in a new tab">↗ Visit</a>
+        <a class="btn btn--sm" target="_blank" rel="noopener"
+           href="https://www.google.com/search?q={{ business.canonical_name|urlencode }}+{{ business.address.city|urlencode if business.address and business.address.city else '' }}"
+           title="Google search this business in a new tab">🔍 Google</a>
+        {% endif %}
+        {% if business.domain and not _conf %}
+        <form method="post" action="/business/{{ business_id }}/confirm-website" style="margin:0;">
+          <button class="btn btn--sm btn--primary" type="submit"
+                  title="Mark the auto-discovered domain as correct. Triggers a full re-score + draft regen + PDF refresh.">
+            ✓ Confirm this is correct
+          </button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    <form method="post" action="/business/{{ business_id }}/set-website"
+          class="row" style="gap:6px; margin:0;">
+      <input type="text" name="domain"
+             value="{{ business.domain or '' }}"
+             placeholder="example.com"
+             style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
+      <button class="btn btn--sm btn--primary" type="submit">Save new website</button>
+    </form>
+    <div class="hint" style="font-size:12px; margin-top:4px;">
+      {% if _conf == 'operator' %}
+        Operator pasted + confirmed. Trusted everywhere.
+      {% elif _conf in ('source_payload', 'merge_backfill') %}
+        Came in from our discovery source — treated as authoritative.
+      {% elif business.domain %}
+        Our discovery detectors guessed + HTTP-verified this. Draft and dialer treat it as pending until you confirm or override.
+      {% else %}
+        No website on file. Paste one to trigger a full scrape (emails, phones, socials, SSL, pagespeed, …).
+      {% endif %}
+    </div>
+  </div>
 
-  <form method="post" action="/business/{{ business_id }}/set-phone"
-        class="row" style="gap:6px; flex-wrap:wrap; align-items:center;">
-    <label for="setph_{{ business_id }}" style="font-weight:600; min-width:70px;">Phone:</label>
-    <input type="text" id="setph_{{ business_id }}" name="phone"
-           value="{{ business.phone_e164 or '' }}"
-           placeholder="+1 555 123 4567"
-           style="flex:1 1 220px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
-    <button class="btn btn--primary btn--sm" type="submit">Save</button>
-  </form>
+  <!-- PHONE row -->
+  <div class="data-verify-row" style="padding:14px 18px; border-bottom:1px solid var(--border-soft);">
+    <div class="flex-between" style="align-items:center; margin-bottom:6px;">
+      <div>
+        <strong>Phone</strong>
+        {% if business.phone_e164 %}
+          <span class="strength-chip ok" style="margin-left:8px;">✓ On file</span>
+        {% else %}
+          <span class="strength-chip weak" style="margin-left:8px;">— not set</span>
+        {% endif %}
+      </div>
+      {% if business.phone_e164 %}
+      <a class="btn btn--sm btn--primary" href="tel:{{ business.phone_e164 }}" title="Dial directly">📞 Call {{ business.phone_e164 }}</a>
+      {% endif %}
+    </div>
+    <form method="post" action="/business/{{ business_id }}/set-phone"
+          class="row" style="gap:6px; margin:0;">
+      <input type="text" name="phone"
+             value="{{ business.phone_e164 or '' }}"
+             placeholder="+1 555 123 4567 or 5551234567"
+             style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
+      <button class="btn btn--sm btn--primary" type="submit">Save</button>
+    </form>
+    <div class="hint" style="font-size:12px; margin-top:4px;">
+      Normalised to E.164 on save. Used by the dialer board + Contact row + website verification.
+    </div>
+  </div>
 
-  <form method="post" action="/business/{{ business_id }}/add-contact"
-        class="row" style="gap:6px; flex-wrap:wrap; align-items:center; grid-column: 1 / -1;">
-    <label style="font-weight:600; min-width:70px;">Add contact:</label>
-    <input type="email" name="email" placeholder="owner@example.com"
-           style="flex:1 1 200px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
-    <input type="text" name="name" placeholder="Name (optional)"
-           style="flex:1 1 140px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
-    <select name="role" style="padding:6px 8px; border:1px solid var(--border); border-radius:6px;">
-      <option value="owner">owner</option>
-      <option value="manager">manager</option>
-      <option value="generic" selected>generic</option>
-    </select>
-    <button class="btn btn--primary btn--sm" type="submit">Add</button>
-  </form>
+  <!-- CONTACTS row -->
+  <div class="data-verify-row" style="padding:14px 18px;">
+    <div class="flex-between" style="align-items:center; margin-bottom:8px;">
+      <strong>Contacts{% if contacts %} ({{ contacts|length }}){% endif %}</strong>
+      <span class="hint" style="font-size:12px;">operator rows take priority in the draft greeting</span>
+    </div>
+    {% if contacts %}
+    <div style="margin-bottom:10px;">
+      {% for c in contacts[:5] %}
+      <div class="row" style="padding:4px 0; gap:8px; align-items:center; font-size:13px;">
+        <span style="font-weight:500;">{{ c.email or c.phone_e164 or '(no addr)' }}</span>
+        <span class="hint">{{ c.name or '' }}</span>
+        <span class="status-pill {{ 'new' if (c.confidence or 0) >= 0.99 else 'none' }}" style="font-size:11px;">
+          {{ c.role or 'generic' }}
+          {% if (c.confidence or 0) >= 0.99 %}· operator{% else %}· scraped{% endif %}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <form method="post" action="/business/{{ business_id }}/add-contact"
+          class="row" style="gap:6px; margin:0; flex-wrap:wrap;">
+      <input type="email" name="email" placeholder="owner@example.com" required
+             style="flex:1 1 220px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
+      <input type="text" name="name" placeholder="Name (optional)"
+             style="flex:1 1 140px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;">
+      <select name="role" style="padding:6px 8px; border:1px solid var(--border); border-radius:6px;">
+        <option value="owner">owner</option>
+        <option value="manager">manager</option>
+        <option value="generic" selected>generic</option>
+      </select>
+      <button class="btn btn--sm btn--primary" type="submit">+ Add contact</button>
+    </form>
+  </div>
 
-  <span class="hint" style="grid-column: 1 / -1; font-size:12px;">
-    Overrides stick until the next Re-process verifies them. Social media can be set
-    per-contact or via website scrape — detectors pick up both.
-  </span>
+  <div style="padding:10px 18px; background:#F6F9FD; font-size:12px; color:var(--text-muted); border-top:1px solid var(--border-soft);">
+    <strong>What happens on save?</strong> Field writes immediately. We also enqueue a full re-score + evidence refresh in the background (~30–60s) so the dialer heat, draft opener, PDF report, and AI insights all pick up your correction.
+  </div>
 </div>
 
 {% if not snapshot %}
