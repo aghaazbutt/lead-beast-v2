@@ -806,6 +806,27 @@ async def _emit_operator_evidence(
     ))
 
 
+async def _invalidate_stale_draft(s, business_id: UUID) -> None:
+    """Delete any outreach_draft tied to this business so the next page view
+    (or next /process run) regenerates it against the fresh evidence. Keeps
+    the dialer / report from quoting a stale "no website I can find" line
+    after the operator pasted the real URL.
+    """
+    from sqlalchemy import delete, select
+    from leadbeast.core.models import Approval, OutreachDraftModel
+    draft_ids = (await s.execute(
+        select(OutreachDraftModel.id).where(OutreachDraftModel.business_id == business_id)
+    )).scalars().all()
+    if draft_ids:
+        try:
+            await s.execute(delete(Approval).where(Approval.draft_id.in_(draft_ids)))
+        except Exception:
+            pass  # best-effort — Approval FK may not exist in older schemas
+        await s.execute(
+            delete(OutreachDraftModel).where(OutreachDraftModel.business_id == business_id)
+        )
+
+
 @app.post("/business/{business_id}/set-website", response_class=HTMLResponse)
 async def business_set_website(
     request: Request, business_id: str, domain: str = Form(...),
@@ -838,6 +859,7 @@ async def business_set_website(
                 s, biz_uuid, "has_website",
                 value={"domain": host, "set_by": "operator"},
             )
+            await _invalidate_stale_draft(s, biz_uuid)
         logger.info("business.set_website.ok", business_id=business_id, domain=host)
     except Exception as e:
         logger.warning("business.set_website.error",
@@ -875,6 +897,7 @@ async def business_set_phone(
                 s, biz_uuid, "booking_or_call_capture",
                 value={"has_phone": True, "phone_e164": e164, "set_by": "operator"},
             )
+            await _invalidate_stale_draft(s, biz_uuid)
         logger.info("business.set_phone.ok", business_id=business_id, phone=e164)
     except Exception as e:
         logger.warning("business.set_phone.error", business_id=business_id, error=str(e))
@@ -919,6 +942,7 @@ async def business_add_contact(
                     s, biz_uuid, "email_contact",
                     value={"emails": [e], "role": r, "name": n, "set_by": "operator"},
                 )
+                await _invalidate_stale_draft(s, biz_uuid)
                 logger.info("business.add_contact.ok", business_id=business_id, email=e)
             else:
                 # Update role/name if changed
@@ -931,7 +955,18 @@ async def business_add_contact(
 
 @app.post("/business/{business_id}/process", response_class=HTMLResponse)
 async def business_process(request: Request, business_id: str) -> HTMLResponse:
-    """Run detectors + score + audit for a single business from its 360 page."""
+    """Enqueue a re-process for one business and redirect immediately.
+
+    Was inline — ran all 17 detectors synchronously in the HTTP handler
+    (~2 min), which made browsers time out and the operator see "nothing
+    happened." Now enqueues process_business_task via Procrastinate and
+    redirects right away; the queue-status banner on Opportunities shows
+    the job moving, and the Business 360 page refreshes with fresh
+    evidence on its next load.
+
+    Falls back to inline processing when Procrastinate can't be reached
+    (dev without worker, prior behaviour).
+    """
     from pathlib import Path
     from fastapi.responses import RedirectResponse
     from sqlalchemy import select
@@ -943,36 +978,61 @@ async def business_process(request: Request, business_id: str) -> HTMLResponse:
         biz_uuid = UUID(business_id)
         pack_spec = load_pack(Path("packs/visibility_gap"))
         async with session_scope() as s:
-            # Find or create a default "on-demand" campaign
-            offer = (await s.execute(select(Offer))).scalars().first()
-            if offer is None:
-                offer = Offer(
-                    name="Visibility audit and fix",
-                    monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
-                )
-                s.add(offer); await s.flush()
-            pack_row = (await s.execute(
-                select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+            # Reuse the business's original campaign if available (keeps
+            # scoring attached to the real campaign, not a catch-all);
+            # fall back to on-demand.
+            from leadbeast.core.models import SourceRecord as _SR
+            campaign_id = (await s.execute(
+                select(_SR.campaign_id).where(
+                    _SR.business_id == biz_uuid, _SR.campaign_id.isnot(None)
+                ).limit(1)
             )).scalar_one_or_none()
-            if pack_row is None:
-                raise RuntimeError("pack not seeded")
-            campaign = (await s.execute(
-                select(Campaign).where(Campaign.name == "on-demand").limit(1)
-            )).scalar_one_or_none()
-            if campaign is None:
-                campaign = Campaign(
-                    id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
-                    name="on-demand", area="any", size_min=1, size_max=25,
-                    status="running",
-                )
-                s.add(campaign); await s.flush()
 
-            await process_business(
-                s, business_id=biz_uuid, campaign_id=campaign.id, pack=pack_spec,
-            )
+            if campaign_id is None:
+                offer = (await s.execute(select(Offer))).scalars().first()
+                if offer is None:
+                    offer = Offer(
+                        name="Visibility audit and fix",
+                        monthly_fee=149.0, customer_value_low=357.0, customer_value_high=745.0,
+                    )
+                    s.add(offer); await s.flush()
+                pack_row = (await s.execute(
+                    select(PackRow).where(PackRow.name == pack_spec.id, PackRow.version == pack_spec.version)
+                )).scalar_one_or_none()
+                if pack_row is None:
+                    raise RuntimeError("pack not seeded")
+                campaign = (await s.execute(
+                    select(Campaign).where(Campaign.name == "on-demand").limit(1)
+                )).scalar_one_or_none()
+                if campaign is None:
+                    campaign = Campaign(
+                        id=new_id(), offer_id=offer.id, pack_id=pack_row.id,
+                        name="on-demand", area="any", size_min=1, size_max=25,
+                        status="running",
+                    )
+                    s.add(campaign); await s.flush()
+                campaign_id = campaign.id
+
+        # Enqueue via Procrastinate (fast — just inserts a row)
+        try:
+            from leadbeast.jobs.app import process_business_task, procrastinate_app
+            async with procrastinate_app.open_async():
+                await process_business_task.defer_async(
+                    business_id=str(biz_uuid),
+                    campaign_id=str(campaign_id),
+                    pack_dir="packs/visibility_gap",
+                )
+            logger.info("business.process.enqueued", business_id=business_id)
+        except Exception as enq_err:
+            logger.warning("business.process.enqueue_failed_falling_back_inline",
+                           error=str(enq_err))
+            async with session_scope() as s2:
+                await process_business(
+                    s2, business_id=biz_uuid, campaign_id=campaign_id, pack=pack_spec,
+                )
     except Exception as e:
         logger.warning("business_process.error", error=str(e))
-    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+    return RedirectResponse(f"/business/{business_id}?processing=1", status_code=303)  # type: ignore[return-value]
 
 
 @app.get("/campaigns/new", response_class=HTMLResponse)
@@ -2588,12 +2648,48 @@ async def business_visibility_report(business_id: str, format: str = "html") -> 
         return HTMLResponse(f"Error rendering audit: {e}", status_code=500)
 
 
+# In-memory cache for Groq-generated insights. Key: (business_id,
+# snapshot_id); value: (html, ts_epoch). Evicts entries older than 1 hour
+# and caps at ~512 entries. Stops the "every Business 360 page load
+# triggers a Groq call" pattern that was burning tokens for no benefit —
+# the underlying evidence only changes when a new score_snapshot lands.
+_AI_INSIGHTS_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+_AI_INSIGHTS_TTL = 3600.0
+_AI_INSIGHTS_MAX = 512
+
+
+def _ai_cache_get(key: tuple[str, str]) -> str | None:
+    import time
+    entry = _AI_INSIGHTS_CACHE.get(key)
+    if entry is None:
+        return None
+    html, ts = entry
+    if time.time() - ts > _AI_INSIGHTS_TTL:
+        _AI_INSIGHTS_CACHE.pop(key, None)
+        return None
+    return html
+
+
+def _ai_cache_put(key: tuple[str, str], html: str) -> None:
+    import time
+    if len(_AI_INSIGHTS_CACHE) >= _AI_INSIGHTS_MAX:
+        # Evict the oldest 20% to keep cache from growing unbounded.
+        old = sorted(_AI_INSIGHTS_CACHE.items(), key=lambda kv: kv[1][1])[: _AI_INSIGHTS_MAX // 5]
+        for k, _ in old:
+            _AI_INSIGHTS_CACHE.pop(k, None)
+    _AI_INSIGHTS_CACHE[key] = (html, time.time())
+
+
 @app.get("/business/{business_id}/ai-insights")
-async def ai_insights_fragment(request: Request, business_id: str) -> HTMLResponse:
+async def ai_insights_fragment(
+    request: Request, business_id: str, refresh: int = 0,
+) -> HTMLResponse:
     """Groq-generated insights fragment for Business 360 — called via HTMX.
 
-    Returns a short HTML block with: why this lead ranks here, what to say first,
-    objections to expect. No side effects, no evidence writes.
+    Cached per (business_id, snapshot_id) for 1 hour so repeated Business
+    360 page loads don't re-hit Groq every time (old behaviour burned
+    tokens for no new info — insights only change when a new
+    score_snapshot lands). Pass ?refresh=1 to force a regenerate.
     """
     from leadbeast.ai.client import get_model_client
     from leadbeast.api.business_360_query import rich_business_360
@@ -2605,6 +2701,13 @@ async def ai_insights_fragment(request: Request, business_id: str) -> HTMLRespon
         snap = data.get("snapshot")
         if biz is None or snap is None:
             return HTMLResponse("<p class='muted'>Score this business first.</p>")
+
+        cache_key = (business_id, str(snap.id))
+        if not refresh:
+            cached = _ai_cache_get(cache_key)
+            if cached is not None:
+                return HTMLResponse(cached + '<div style="margin-top:6px;font-size:11px;color:var(--text-muted);">cached · <a href="/business/' + business_id + '/ai-insights?refresh=1" hx-get="/business/' + business_id + '/ai-insights?refresh=1" hx-target="#ai-insights-' + business_id + '" hx-swap="innerHTML">refresh</a></div>')
+
         problems = data.get("problems") or []
         evidence = data.get("evidence") or []
         top_signals = ", ".join(e["signal"] for e in evidence[:6])
@@ -2634,9 +2737,10 @@ Keep each bullet under 25 words. Plain English only.
             text = await client.text(prompt, max_tokens=256)
         except Exception as e:
             return HTMLResponse(f"<p class='muted'>AI unavailable: {e}</p>")
-        # Light HTML formatting of the response
         safe_text = text.replace("\n", "<br>")
-        return HTMLResponse(f"<div style='font-size:0.9rem; line-height:1.5;'>{safe_text}</div>")
+        html_block = f"<div style='font-size:0.9rem; line-height:1.5;'>{safe_text}</div>"
+        _ai_cache_put(cache_key, html_block)
+        return HTMLResponse(html_block + '<div style="margin-top:6px;font-size:11px;color:var(--text-muted);">fresh · <a href="/business/' + business_id + '/ai-insights?refresh=1" hx-get="/business/' + business_id + '/ai-insights?refresh=1" hx-target="#ai-insights-' + business_id + '" hx-swap="innerHTML">refresh</a></div>')
     except Exception as e:
         logger.warning("ai_insights.error", error=str(e))
         return HTMLResponse(f"<p class='muted'>Error: {e}</p>")
