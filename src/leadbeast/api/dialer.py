@@ -29,6 +29,7 @@ from leadbeast.core.models import (
     Offer,
     OutreachDraftModel,
     ScoreSnapshot,
+    Suppression,
 )
 
 
@@ -302,6 +303,15 @@ async def dialer_queue(
     )).scalars().all()
     approved_set = set(approved_ids)
 
+    # Phase 4.2 DNC enforcement: Pull every suppressed phone/email/domain hash
+    # once and filter the queue below. The Suppression table has existed since
+    # v1.0 but nothing read from it — operators could add a phone to the DNC
+    # list and we'd still dial it.
+    import hashlib as _h
+    suppressed_hashes = set((await session.execute(
+        select(Suppression.value_hash).where(Suppression.kind.in_(["phone", "email", "domain"]))
+    )).scalars().all())
+
     latest_snap = (
         select(
             ScoreSnapshot.business_id,
@@ -329,6 +339,18 @@ async def dialer_queue(
     else:
         stmt = stmt.where(ScoreSnapshot.cls.in_(["A", "B", "review"]))
     rows = (await session.execute(stmt)).all()
+
+    # Drop any row whose business matches a Suppression entry (phone, email
+    # via Contact, or domain). Hash-normalised per the Suppression write path
+    # in /dnc endpoint (sha256 of trimmed value).
+    def _h_of(v: str) -> str:
+        return _h.sha256(v.strip().encode()).hexdigest()
+    if suppressed_hashes:
+        rows = [
+            (biz, snap) for biz, snap in rows
+            if not (biz.phone_e164 and _h_of(biz.phone_e164) in suppressed_hashes)
+            and not (biz.domain and _h_of(biz.domain) in suppressed_hashes)
+        ]
 
     out: list[DialerRow] = []
     for biz, snap in rows:

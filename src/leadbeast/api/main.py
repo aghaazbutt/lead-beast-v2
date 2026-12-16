@@ -2630,16 +2630,27 @@ async def research_task_submit(
     source_url: str = Form(""), confidence: str = Form("medium"),
 ) -> HTMLResponse:
     from fastapi.responses import RedirectResponse
+    from leadbeast.core.models import ResearchTask as _RT
     from leadbeast.research.tasks import submit_task
+    biz_for_reconverge = None
     try:
         async with session_scope() as s:
             await submit_task(
                 s, task_id=UUID(task_id), outcome=outcome, value=value,
                 source_url=source_url, confidence=confidence,
             )
+            # Grab business_id so we can trigger full reconverge AFTER the
+            # session commits — submit_task appended a new evidence_event
+            # (via feeds_signal in the recipe) that scoring + draft need to
+            # pick up.
+            t = await s.get(_RT, UUID(task_id))
+            if t is not None and t.business_id is not None:
+                biz_for_reconverge = t.business_id
     except Exception as e:
         logger.warning("research.submit_error", error=str(e))
         return HTMLResponse(f"Error: {e}", status_code=500)
+    if biz_for_reconverge is not None:
+        await _trigger_full_reconverge(biz_for_reconverge, triggered_by="research_submit")
     return RedirectResponse(f"/research/{task_id}", status_code=303)  # type: ignore[return-value]
 
 
