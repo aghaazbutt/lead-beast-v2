@@ -1364,63 +1364,51 @@ async def campaign_process(
     business_ids: str = Form(""),
     process_all: str = Form(""),
 ) -> HTMLResponse:
-    """Step 2: run detectors + score + audit on the selected business IDs.
+    """Phase 3.2: enqueue per-business processing + redirect immediately.
 
-    If `process_all` is set, process every business in the campaign. Otherwise
-    process only the comma-separated ids in `business_ids`.
+    Was inline — ran all 17 detectors synchronously for every business in a
+    single HTTP handler, hanging the browser 2-3 minutes on a 50-business
+    campaign and leaving the operator thinking the system was dead. Now
+    enqueues one process_business_task per selected business via the same
+    Procrastinate path /business/{id}/process and /campaigns/{id}/process-all
+    use. Browser returns in <200 ms; the yellow queue banner on
+    Opportunities shows ETA for the backlog.
     """
-    from pathlib import Path
+    from fastapi.responses import RedirectResponse
     from uuid import UUID as U
     from sqlalchemy import select
     from leadbeast.core.models import Business, Campaign
-    from leadbeast.jobs.pipeline import _DETECTORS, process_business
-    from leadbeast.packs.loader import load_pack
-
-    pack_spec = load_pack(Path(f"packs/{pack}"))
-    class_mix: dict[str, int] = {"A": 0, "B": 0, "C": 0, "D": 0, "review": 0}
-    scored_count = 0
-    events_total = 0
-
+    enqueued = 0
     try:
         async with session_scope() as s:
             camp = await s.get(Campaign, U(campaign_id))
             if camp is None:
                 raise RuntimeError("campaign not found")
             if process_all:
-                targets = (await s.execute(select(Business))).scalars().all()
+                targets = (await s.execute(select(Business.id))).scalars().all()
             else:
                 ids = [U(x.strip()) for x in business_ids.split(",") if x.strip()]
                 targets = (await s.execute(
-                    select(Business).where(Business.id.in_(ids))
+                    select(Business.id).where(Business.id.in_(ids))
                 )).scalars().all()
-            for biz in targets:
-                n, snap = await process_business(
-                    s, business_id=biz.id, campaign_id=camp.id, pack=pack_spec,
-                )
-                events_total += n
-                if snap is not None:
-                    scored_count += 1
-                    class_mix[snap.cls] = class_mix.get(snap.cls, 0) + 1
-            camp.status = "completed"
+            camp.status = "processing"
+        try:
+            from leadbeast.jobs.app import process_business_task, procrastinate_app
+            async with procrastinate_app.open_async():
+                for bid in targets:
+                    await process_business_task.defer_async(
+                        business_id=str(bid),
+                        campaign_id=campaign_id,
+                        pack_dir=f"packs/{pack}",
+                    )
+                    enqueued += 1
+        except Exception as enq_err:
+            logger.warning("campaign_process.enqueue_failed", error=str(enq_err))
     except Exception as e:
         logger.warning("campaign_process.error", error=str(e))
-        return templates.TemplateResponse(
-            request, "campaign_result.html",
-            {"stats": {"source_records": 0, "businesses_created": 0, "businesses_merged": 0,
-                       "evidence_events": events_total, "scored": scored_count,
-                       "class_mix": class_mix},
-             "trade": "", "area": "", "radius_km": 0, "lat": 0, "lng": 0,
-             "error": str(e)},
-        )
-
-    return templates.TemplateResponse(
-        request, "campaign_result.html",
-        {"stats": {"source_records": len(targets), "businesses_created": 0,
-                   "businesses_merged": 0, "evidence_events": events_total,
-                   "scored": scored_count, "class_mix": class_mix,
-                   "detectors_run": len(_DETECTORS) * len(targets)},
-         "trade": "", "area": "", "radius_km": 0, "lat": 0, "lng": 0},
-    )
+    return RedirectResponse(
+        f"/campaigns/{campaign_id}?processing={enqueued}", status_code=303,
+    )  # type: ignore[return-value]
 
 
 # Legacy alias — keep /campaigns/run working for any old bookmarks.
