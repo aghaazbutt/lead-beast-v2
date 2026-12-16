@@ -239,11 +239,21 @@ async def discover_campaign_task(
     trade: str | None = None,
     area_label: str | None = None,
 ) -> dict:
-    """Run Stage 1 discovery (Overpass + Google Places fallback + identity resolve) async.
+    """Run Stage 1 discovery + auto-chain into per-business processing.
 
-    Stamps campaign_id on every SourceRecord so per-campaign counts are real.
-    After discovery the Campaign row moves status → 'discovered' and businesses
-    wait for a /campaigns/{id}/process action to kick off Stage 2+ per-business.
+    Before this change the task stopped at status='discovered' and the
+    operator had to click "Process this campaign" (or wait up to 15 min
+    for the sweep_unprocessed safety net). Now when discovery writes N
+    new Business rows, we enqueue one process_business_task per business
+    before returning, so the pipeline runs end-to-end on a single
+    "+ New campaign" click.
+
+    Status flow: draft → discovering → discovered → processing → completed
+      - discovering: Stage 1 running
+      - discovered: source records written, businesses resolved, no scoring yet
+      - processing: at least one process_business_task enqueued
+      - completed: set when the last process_business_task for this campaign finishes
+                   (future work — for now processing stays until sweep notices)
     """
     from sqlalchemy import select as _select
 
@@ -268,10 +278,35 @@ async def discover_campaign_task(
         )
         camp.status = "discovered"
 
+    # Auto-chain: enqueue one process_business_task per newly discovered
+    # business so the Opportunities page fills in without a second click.
+    enqueued = 0
+    for bid in ids:
+        try:
+            await process_business_task.defer_async(
+                business_id=str(bid),
+                campaign_id=campaign_id,
+                pack_dir="packs/visibility_gap",
+            )
+            enqueued += 1
+        except Exception as e:
+            logger.warning("discover_chain.enqueue_failed",
+                           campaign_id=campaign_id,
+                           business_id=str(bid), error=str(e))
+
+    if enqueued > 0:
+        async with session_scope() as s:
+            camp = await s.get(Campaign, UUID(campaign_id))
+            if camp is not None:
+                camp.status = "processing"
+        logger.info("discover_chain.enqueued",
+                    campaign_id=campaign_id, count=enqueued)
+
     return {
         "campaign_id": campaign_id,
         "source_records": src,
         "new_businesses": new,
         "merged": merged,
         "discovered_ids": [str(i) for i in ids],
+        "processing_enqueued": enqueued,
     }
