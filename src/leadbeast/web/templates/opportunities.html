@@ -227,6 +227,15 @@
 
 <script>
 (function(){
+  function fmtEta(sec) {
+    if (!sec || sec < 1) return 'any moment';
+    if (sec < 60) return `~${sec}s`;
+    const m = Math.round(sec / 60);
+    if (m < 60) return `~${m}m`;
+    const h = Math.floor(m / 60);
+    const rm = m % 60;
+    return rm ? `~${h}h ${rm}m` : `~${h}h`;
+  }
   async function pollQueue() {
     try {
       const r = await fetch('/api/queue-status');
@@ -234,9 +243,11 @@
       const pending = (q.todo||0) + (q.doing||0);
       const msg = document.getElementById('queue-msg');
       if (pending > 0) {
-        msg.textContent = `· Queue: ${q.doing||0} in flight, ${q.todo||0} waiting · ${q.succeeded||0} done this session`;
+        const eta = fmtEta(q.eta_seconds);
+        const avg = q.avg_seconds_per_job ? ` · ${q.avg_seconds_per_job}s/job avg` : '';
+        msg.innerHTML = `<span class="spinner" aria-hidden="true"></span> Scoring: <strong>${q.doing||0}</strong> in flight, <strong>${q.todo||0}</strong> waiting · ETA <strong>${eta}</strong>${avg} · ${q.succeeded||0} done`;
       } else if (q.succeeded && q.succeeded > 0) {
-        msg.textContent = `· Queue drained — ${q.succeeded} jobs completed`;
+        msg.innerHTML = `Queue drained — ${q.succeeded} jobs completed`;
       }
     } catch (e) {}
   }

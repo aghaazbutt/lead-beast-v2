@@ -1858,11 +1858,12 @@ async def alerts(request: Request) -> HTMLResponse:
 
 @app.get("/api/queue-status", response_class=JSONResponse)
 async def queue_status() -> JSONResponse:
-    """Procrastinate queue depth so the UI can show real processing progress.
+    """Procrastinate queue depth + ETA so the UI can show real progress.
 
-    Returns todo/doing/succeeded/failed counts. The Opportunities page
-    polls this to render a "scoring N/M" progress bar instead of the
-    operator staring at Found=0 with no signal.
+    Returns todo/doing/succeeded/failed counts, avg seconds per recently-
+    completed job, and an eta_seconds estimate for the backlog to drain.
+    The Opportunities page polls this and renders "Scoring 10 in flight,
+    69 waiting · ETA ~3m" so the operator knows roughly when it'll be done.
     """
     from sqlalchemy import text
     try:
@@ -1872,15 +1873,38 @@ async def queue_status() -> JSONResponse:
                 "WHERE task_name IN ('process_business','process_campaign','discover_campaign') "
                 "GROUP BY status"
             ))).all()
-        counts = {status: int(n) for status, n in rows}
+            counts = {status: int(n) for status, n in rows}
+            # Average seconds/job over the last 100 completions. Fallback 20s
+            # if nothing's finished yet (reasonable mid-range for our mix).
+            avg_row = (await s.execute(text(
+                "SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (max_at - scheduled_at))), 0) "
+                "FROM ("
+                "  SELECT scheduled_at, (SELECT MAX(at) FROM procrastinate_events "
+                "         WHERE job_id = j.id AND type = 'succeeded') AS max_at "
+                "  FROM procrastinate_jobs j "
+                "  WHERE j.status = 'succeeded' "
+                "    AND j.task_name IN ('process_business','process_campaign','discover_campaign') "
+                "  ORDER BY j.id DESC LIMIT 100"
+                ") t WHERE max_at IS NOT NULL"
+            ))).scalar()
+            avg_seconds = float(avg_row) if avg_row else 20.0
+            if avg_seconds <= 0 or avg_seconds > 600:
+                avg_seconds = 20.0
     except Exception as e:
         logger.warning("queue_status.error", error=str(e))
         counts = {}
+        avg_seconds = 20.0
+    todo = counts.get("todo", 0)
+    doing = counts.get("doing", 0)
+    # Worker runs at concurrency=8, so divide remaining work by 8
+    eta_seconds = int(((todo + doing) * avg_seconds) / 8)
     return JSONResponse({
-        "todo": counts.get("todo", 0),
-        "doing": counts.get("doing", 0),
+        "todo": todo,
+        "doing": doing,
         "succeeded": counts.get("succeeded", 0),
         "failed": counts.get("failed", 0),
+        "avg_seconds_per_job": round(avg_seconds, 1),
+        "eta_seconds": eta_seconds,
     })
 
 
