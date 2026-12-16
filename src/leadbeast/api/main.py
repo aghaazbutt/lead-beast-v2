@@ -814,6 +814,77 @@ async def business_set_website(
     return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
 
 
+@app.post("/business/{business_id}/set-phone", response_class=HTMLResponse)
+async def business_set_phone(
+    request: Request, business_id: str, phone: str = Form(...),
+) -> HTMLResponse:
+    """Operator manual override for business.phone_e164. Normalises to E.164
+    (US) if the input is a plain US 10/11-digit number; otherwise stores as-is
+    if it already starts with '+'."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import update
+    from leadbeast.core.models import Business as _Business
+    import re
+    raw = (phone or "").strip()
+    if not raw:
+        return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+    digits = re.sub(r"[^0-9]", "", raw)
+    e164 = raw if raw.startswith("+") else (f"+1{digits}" if len(digits) == 10 else (f"+{digits}" if len(digits) == 11 else None))
+    if not e164:
+        return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+    try:
+        async with session_scope() as s:
+            await s.execute(
+                update(_Business).where(_Business.id == UUID(business_id)).values(phone_e164=e164)
+            )
+        logger.info("business.set_phone.ok", business_id=business_id, phone=e164)
+    except Exception as e:
+        logger.warning("business.set_phone.error", business_id=business_id, error=str(e))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
+@app.post("/business/{business_id}/add-contact", response_class=HTMLResponse)
+async def business_add_contact(
+    request: Request, business_id: str,
+    email: str = Form(""), name: str = Form(""), role: str = Form("generic"),
+) -> HTMLResponse:
+    """Operator manual add of a Contact row — when the scrape missed the
+    real owner's email or you want to force an alternative recipient."""
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import select
+    from leadbeast.core.ids import new_id
+    from leadbeast.core.models import Contact as _Contact
+    e = (email or "").strip().lower()
+    n = (name or "").strip() or None
+    r = (role or "generic").strip() or "generic"
+    if not e or "@" not in e:
+        return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+    try:
+        async with session_scope() as s:
+            # Dedupe per (business, email)
+            existing = (await s.execute(
+                select(_Contact).where(
+                    _Contact.business_id == UUID(business_id),
+                    _Contact.email == e,
+                )
+            )).scalar_one_or_none()
+            if existing is None:
+                s.add(_Contact(
+                    id=new_id(), business_id=UUID(business_id),
+                    email=e, name=n, role=r, contact_type="email",
+                    confidence=1.0,  # operator override = max confidence
+                    source_url=None,
+                ))
+                logger.info("business.add_contact.ok", business_id=business_id, email=e)
+            else:
+                # Update role/name if changed
+                if n and not existing.name: existing.name = n
+                if r and existing.role != r: existing.role = r
+    except Exception as e2:
+        logger.warning("business.add_contact.error", business_id=business_id, error=str(e2))
+    return RedirectResponse(f"/business/{business_id}", status_code=303)  # type: ignore[return-value]
+
+
 @app.post("/business/{business_id}/process", response_class=HTMLResponse)
 async def business_process(request: Request, business_id: str) -> HTMLResponse:
     """Run detectors + score + audit for a single business from its 360 page."""
